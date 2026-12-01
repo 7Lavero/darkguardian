@@ -78,7 +78,7 @@ Les règles correspondantes sont toutes évaluées ; les latences s'additionnent
 
 ## Rejouabilité et réduction
 
-La trace contient la seed, la commande exacte et, pour chaque requête, son numéro séquentiel, son empreinte `METHOD host/path` et les fautes appliquées avec tous leurs paramètres. Le rejeu n'utilise **aucun PRNG** : il réapplique strictement les fautes enregistrées. Si l'empreinte d'une requête diffère, un avertissement est affiché et l'appariement se fait par numéro séquentiel.
+La trace (version 2) contient la seed, la commande exacte et, pour chaque requête, son empreinte `METHOD host/path`, son numéro d'occurrence par empreinte et les fautes appliquées avec un identifiant stable. L'identifiant d'une faute est un hash FNV-1a 64 calculé sur des champs ordonnés ; il ne dépend ni du numéro séquentiel ni de l'ordre d'arrivée des requêtes concurrentes. Le rejeu n'utilise **aucun PRNG** : il réapplique strictement les fautes enregistrées, appariées par `(empreinte, occurrence)`. Une requête sans faute enregistrée ou une faute jamais déclenchée produit un avertissement.
 
 `--shrink` applique l'algorithme ddmin : il retire progressivement des blocs de fautes tant que l'application échoue encore, puis écrit `<trace>.min.json`. Chaque essai relance un processus enfant propre ; les effets de bord de la commande (fichiers, base de données, appels externes) sont donc rejoués à chaque essai.
 

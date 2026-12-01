@@ -19,19 +19,31 @@ import (
 type staticDecider struct {
 	mu     sync.Mutex
 	seq    uint64
+	occ    map[string]uint64
 	faults []trace.AppliedFault
+}
+
+func newStaticDecider(faults ...trace.AppliedFault) *staticDecider {
+	return &staticDecider{occ: map[string]uint64{}, faults: faults}
 }
 
 func (d *staticDecider) Decide(req chaos.Request) chaos.Decision {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.seq++
-	return chaos.Decision{Seq: d.seq, Faults: append([]trace.AppliedFault(nil), d.faults...)}
+	fp := req.Fingerprint()
+	d.occ[fp]++
+	applied := make([]trace.AppliedFault, 0, len(d.faults))
+	for i, f := range d.faults {
+		f.ID = trace.FaultID(fp, d.occ[fp], i, f)
+		applied = append(applied, f)
+	}
+	return chaos.Decision{Seq: d.seq, Fingerprint: fp, Occurrence: d.occ[fp], Faults: applied}
 }
 
 func startTestProxy(t *testing.T, faults ...trace.AppliedFault) (*Server, *http.Client) {
 	t.Helper()
-	s, err := Start(&staticDecider{faults: faults}, nil)
+	s, err := Start(newStaticDecider(faults...), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +159,7 @@ func TestCorruptBodyInjection(t *testing.T) {
 }
 
 func TestHTTPSMITMInjection(t *testing.T) {
-	s, err := Start(&staticDecider{faults: []trace.AppliedFault{{Type: "http_error", Status: 503}}}, nil)
+	s, err := Start(newStaticDecider(trace.AppliedFault{Type: "http_error", Status: 503}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +189,22 @@ func TestHTTPSMITMInjection(t *testing.T) {
 	events := s.Events()
 	if len(events) != 1 || !strings.HasPrefix(events[0].URL, "https://example.invalid/v1/users") {
 		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestEventsSortedByStableKey(t *testing.T) {
+	s := &Server{}
+	req := func(fp string) chaos.Request { return chaos.Request{Method: "GET", Host: "example.com", Path: fp} }
+	s.record(chaos.Decision{Seq: 9, Fingerprint: "GET z.example.com/"}, req("GET z.example.com/"))
+	s.record(chaos.Decision{Seq: 5, Fingerprint: "GET a.example.com/", Occurrence: 2}, req("GET a.example.com/"))
+	s.record(chaos.Decision{Seq: 1, Fingerprint: "GET a.example.com/", Occurrence: 1}, req("GET a.example.com/"))
+	events := s.Events()
+	want := []string{"GET a.example.com/#1", "GET a.example.com/#2", "GET z.example.com/#1"}
+	for i, ev := range events {
+		key := trace.EventKeyOf(ev).String()
+		if key != want[i] {
+			t.Fatalf("event %d key = %q, want %q", i, key, want[i])
+		}
 	}
 }
 

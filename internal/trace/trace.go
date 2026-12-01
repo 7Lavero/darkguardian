@@ -9,11 +9,12 @@ import (
 )
 
 const (
-	FileVersion = 1
+	FileVersion = 2
 	DefaultOut  = ".dg-trace.json"
 )
 
 type AppliedFault struct {
+	ID           string  `json:"id"`
 	Type         string  `json:"type"`
 	Rule         string  `json:"rule,omitempty"`
 	DelayMS      int     `json:"ms,omitempty"`
@@ -28,6 +29,7 @@ type Event struct {
 	Method      string         `json:"method"`
 	URL         string         `json:"url"`
 	Fingerprint string         `json:"fingerprint"`
+	Occurrence  uint64         `json:"occurrence"`
 	Faults      []AppliedFault `json:"faults"`
 }
 
@@ -88,10 +90,23 @@ func Load(path string) (*Trace, error) {
 		return nil, fmt.Errorf("parse trace %q: %w", path, err)
 	}
 	if t.Version != FileVersion {
-		return nil, fmt.Errorf("unsupported trace version %d (expected %d)", t.Version, FileVersion)
+		return nil, fmt.Errorf("unsupported trace version %d (expected %d; regenerate the trace with dg run)", t.Version, FileVersion)
 	}
 	if len(t.Command) == 0 {
 		return nil, fmt.Errorf("trace %q contains no command", path)
+	}
+	for i, ev := range t.Events {
+		if ev.Fingerprint == "" {
+			return nil, fmt.Errorf("trace %q event %d has no fingerprint", path, i+1)
+		}
+		if ev.Occurrence == 0 {
+			return nil, fmt.Errorf("trace %q event %d has no occurrence", path, i+1)
+		}
+		for j, f := range ev.Faults {
+			if f.ID == "" {
+				return nil, fmt.Errorf("trace %q event %d fault %d has no stable id", path, i+1, j+1)
+			}
+		}
 	}
 	return &t, nil
 }
@@ -103,15 +118,17 @@ func (t *Trace) Event(seq uint64) (Event, bool) {
 	return t.Events[int(seq)-1], true
 }
 
-func FaultID(seq uint64, index int) string {
-	return fmt.Sprintf("%d:%d", seq, index)
-}
-
 func (t *Trace) FaultIDs() []string {
+	events := append([]Event(nil), t.Events...)
+	SortEvents(events)
 	ids := []string{}
-	for _, ev := range t.Events {
-		for i := range ev.Faults {
-			ids = append(ids, FaultID(ev.Seq, i))
+	for _, ev := range events {
+		for i, f := range ev.Faults {
+			id := f.ID
+			if id == "" {
+				id = FaultID(ev.Fingerprint, ev.Occurrence, i, f)
+			}
+			ids = append(ids, id)
 		}
 	}
 	return ids
@@ -125,7 +142,11 @@ func (t *Trace) WithSubset(keep map[string]bool) *Trace {
 		clone.Events[i] = ev
 		clone.Events[i].Faults = []AppliedFault{}
 		for j, f := range ev.Faults {
-			if keep[FaultID(ev.Seq, j)] {
+			id := f.ID
+			if id == "" {
+				id = FaultID(ev.Fingerprint, ev.Occurrence, j, f)
+			}
+			if keep[id] {
 				clone.Events[i].Faults = append(clone.Events[i].Faults, f)
 			}
 		}

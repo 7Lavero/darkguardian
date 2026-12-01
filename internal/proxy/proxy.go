@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"sort"
 	"sync"
 	"time"
 
@@ -80,7 +79,7 @@ func (s *Server) Events() []trace.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := append([]trace.Event(nil), s.events...)
-	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
+	trace.SortEvents(out)
 	return out
 }
 
@@ -164,16 +163,25 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, scheme st
 func (s *Server) record(decision chaos.Decision, req chaos.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	fp := decision.Fingerprint
+	if fp == "" {
+		fp = req.Fingerprint()
+	}
+	occurrence := decision.Occurrence
+	if occurrence == 0 {
+		occurrence = 1
+	}
 	s.events = append(s.events, trace.Event{
 		Seq:         decision.Seq,
 		Method:      req.Method,
 		URL:         req.URL,
-		Fingerprint: req.Fingerprint(),
+		Fingerprint: fp,
+		Occurrence:  occurrence,
 		Faults:      append([]trace.AppliedFault(nil), decision.Faults...),
 	})
 	if s.log != nil {
-		s.log("[DG] #%04d %s %s%s -> %s", decision.Seq, req.Method,
-			config.NormalizeHost(req.Host), req.Path, describeFaults(decision.Faults))
+		s.log("[DG] #%04d %s#%d %s%s -> %s", decision.Seq, fp, occurrence, req.Method,
+			config.NormalizeHost(req.Host)+req.Path, describeFaults(decision.Faults))
 	}
 }
 
