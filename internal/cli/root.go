@@ -1,0 +1,124 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/7Lavero/darkguardian/internal/chaos"
+	"github.com/7Lavero/darkguardian/internal/proxy"
+	"github.com/7Lavero/darkguardian/internal/runner"
+	"github.com/7Lavero/darkguardian/internal/trace"
+	"github.com/spf13/cobra"
+)
+
+type App struct {
+	ExitCode int
+}
+
+func NewRootCmd(app *App) *cobra.Command {
+	root := &cobra.Command{
+		Use:           "dg",
+		Short:         "DarkGuardian — deterministic local chaos engineering",
+		Long:          "Wrap any command with a deterministic HTTP/HTTPS chaos proxy, replay failures and shrink them.",
+		Version:       "0.1.0",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	root.AddCommand(newInitCmd(), newRunCmd(app), newReplayCmd(app), newFuzzCmd(app))
+	return root
+}
+
+type execOptions struct {
+	command    []string
+	decider    chaos.Decider
+	seed       int64
+	configPath string
+	log        proxy.LogFunc
+}
+
+type execResult struct {
+	Result runner.Result
+	Trace  *trace.Trace
+}
+
+func executeOnce(ctx context.Context, opts execOptions) (execResult, error) {
+	srv, err := proxy.Start(opts.decider, opts.log)
+	if err != nil {
+		return execResult{}, err
+	}
+	defer srv.Close()
+
+	caPath, cleanup, err := prepareCA(srv.CAPEM())
+	if err != nil {
+		return execResult{}, err
+	}
+	defer cleanup()
+
+	env := runner.ProxyEnv(os.Environ(), srv.ProxyURL(), caPath)
+	tr := trace.New(opts.seed, opts.command, opts.configPath, time.Now())
+	res := runner.Run(ctx, opts.command, env, os.Stdout, os.Stderr)
+	tr.ExitCode = res.ExitCode
+	tr.Events = srv.Events()
+	return execResult{Result: res, Trace: tr}, nil
+}
+
+func prepareCA(caPEM []byte) (string, func(), error) {
+	f, err := os.CreateTemp("", "dg-ca-*.pem")
+	if err != nil {
+		return "", nil, fmt.Errorf("create CA file: %w", err)
+	}
+	data := append([]byte(nil), caPEM...)
+	for _, key := range []string{"SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO"} {
+		if path := os.Getenv(key); path != "" {
+			if existing, err := os.ReadFile(path); err == nil {
+				data = append(data, '\n')
+				data = append(data, existing...)
+			}
+		}
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return "", nil, fmt.Errorf("write CA file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(f.Name())
+		return "", nil, fmt.Errorf("close CA file: %w", err)
+	}
+	return f.Name(), func() { _ = os.Remove(f.Name()) }, nil
+}
+
+func randomSeed() (int64, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return 0, fmt.Errorf("generate seed: %w", err)
+	}
+	return int64(binary.LittleEndian.Uint64(b[:])), nil
+}
+
+func saveFailure(t *trace.Trace, path string) error {
+	if err := trace.Save(path, t); err != nil {
+		return err
+	}
+	fmt.Printf("[DG] trace saved to %s\n", path)
+	fmt.Printf("[DG] replay with: dg replay %s\n", shellQuote(path))
+	return nil
+}
+
+func shellQuote(s string) string {
+	if s == "" || strings.ContainsAny(s, " \t\n\"'") {
+		return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	}
+	return s
+}
+
+func printWarnings(warnings []string) {
+	for _, w := range warnings {
+		fmt.Println("[DG] warning:", w)
+	}
+}

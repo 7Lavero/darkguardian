@@ -1,0 +1,202 @@
+package proxy
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/7Lavero/darkguardian/internal/chaos"
+	"github.com/7Lavero/darkguardian/internal/trace"
+)
+
+type staticDecider struct {
+	mu     sync.Mutex
+	seq    uint64
+	faults []trace.AppliedFault
+}
+
+func (d *staticDecider) Decide(req chaos.Request) chaos.Decision {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.seq++
+	return chaos.Decision{Seq: d.seq, Faults: append([]trace.AppliedFault(nil), d.faults...)}
+}
+
+func startTestProxy(t *testing.T, faults ...trace.AppliedFault) (*Server, *http.Client) {
+	t.Helper()
+	s, err := Start(&staticDecider{faults: faults}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	u, err := url.Parse(s.ProxyURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u)}, Timeout: 10 * time.Second}
+	t.Cleanup(func() { client.CloseIdleConnections() })
+	return s, client
+}
+
+func TestHTTPPassThrough(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "hello")
+	}))
+	defer up.Close()
+	s, client := startTestProxy(t)
+	resp, err := client.Get(up.URL + "/ping")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || string(body) != "hello" {
+		t.Fatalf("response = %d %q", resp.StatusCode, body)
+	}
+	events := s.Events()
+	if len(events) != 1 || len(events[0].Faults) != 0 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].Fingerprint != "GET 127.0.0.1/ping" && !strings.HasPrefix(events[0].Fingerprint, "GET ") {
+		t.Fatalf("fingerprint = %q", events[0].Fingerprint)
+	}
+}
+
+func TestHTTPErrorInjection(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("upstream should not be called")
+	}))
+	defer up.Close()
+	s, client := startTestProxy(t, trace.AppliedFault{Type: "http_error", Status: 503})
+	resp, err := client.Get(up.URL + "/v1/users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 503 {
+		t.Fatalf("status = %d, want 503", resp.StatusCode)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), "injected by darkguardian") {
+		t.Fatalf("body = %q", body)
+	}
+	if got := s.Events()[0].Faults[0].Status; got != 503 {
+		t.Fatalf("recorded status = %d", got)
+	}
+}
+
+func TestLatencyInjection(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer up.Close()
+	_, client := startTestProxy(t, trace.AppliedFault{Type: "latency", DelayMS: 180})
+	start := time.Now()
+	resp, err := client.Get(up.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if elapsed := time.Since(start); elapsed < 150*time.Millisecond {
+		t.Fatalf("elapsed = %v, expected at least 150ms", elapsed)
+	}
+}
+
+func TestConnectionResetInjection(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("upstream should not be called")
+	}))
+	defer up.Close()
+	_, client := startTestProxy(t, trace.AppliedFault{Type: "connection_reset"})
+	resp, err := client.Get(up.URL)
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("expected a transport error after connection reset")
+	}
+}
+
+func TestCorruptBodyInjection(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, strings.Repeat("A", 256))
+	}))
+	defer up.Close()
+	_, client := startTestProxy(t, trace.AppliedFault{Type: "corrupt_body", CorruptRatio: 0.5, CorruptSeed: 42})
+	resp, err := client.Get(up.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if len(body) != 256 {
+		t.Fatalf("body length = %d, want 256", len(body))
+	}
+	changed := 0
+	for _, b := range body {
+		if b != 'A' {
+			changed++
+		}
+	}
+	if changed == 0 || changed > 128 {
+		t.Fatalf("changed bytes = %d, want between 1 and 128", changed)
+	}
+}
+
+func TestHTTPSMITMInjection(t *testing.T) {
+	s, err := Start(&staticDecider{faults: []trace.AppliedFault{{Type: "http_error", Status: 503}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(s.CAPEM()) {
+		t.Fatal("could not parse generated CA")
+	}
+	u, err := url.Parse(s.ProxyURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: &http.Transport{
+		Proxy:           http.ProxyURL(u),
+		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+	}, Timeout: 10 * time.Second}
+	defer client.CloseIdleConnections()
+
+	resp, err := client.Get("https://example.invalid/v1/users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 503 {
+		t.Fatalf("status = %d, want 503", resp.StatusCode)
+	}
+	events := s.Events()
+	if len(events) != 1 || !strings.HasPrefix(events[0].URL, "https://example.invalid/v1/users") {
+		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestCALeafCaching(t *testing.T) {
+	ca, err := newLocalCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := ca.Certificate("api.example.com:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := ca.Certificate("API.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a != b {
+		t.Fatal("leaf certificate should be cached per normalized host")
+	}
+	if !strings.Contains(string(ca.PEM()), "BEGIN CERTIFICATE") {
+		t.Fatal("CA PEM is missing")
+	}
+}

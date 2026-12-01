@@ -1,0 +1,21 @@
+# DarkGuardian build artifacts
+/dg
+/dg.exe
+*.exe
+*.test
+*.out
+
+# Local traces (.dg-trace.json, .dg-trace-<seed>.json, .dg-trace.min.json)
+.dg-trace*.json
+*.trace.json
+*.min.json
+
+# Go workspace
+go.work
+go.work.sum
+
+# Local temporary files
+*.tmp
+dg-ca-*.pem
+.DS_Store
+Thumbs.db

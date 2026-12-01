@@ -1,0 +1,111 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"testing"
+
+	"github.com/7Lavero/darkguardian/internal/config"
+	"github.com/7Lavero/darkguardian/internal/trace"
+)
+
+func TestCLIHelperProcess(t *testing.T) {
+	if os.Getenv("DG_CLI_HELPER") != "1" {
+		return
+	}
+	code, _ := strconv.Atoi(os.Getenv("DG_CLI_HELPER_EXIT"))
+	os.Exit(code)
+}
+
+func withTempCWD(t *testing.T) string {
+	t.Helper()
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(old) })
+	return dir
+}
+
+func TestInitCommand(t *testing.T) {
+	dir := withTempCWD(t)
+	root := NewRootCmd(&App{})
+	root.SetArgs([]string{"init"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, config.DefaultFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != config.Template {
+		t.Fatal("init did not write the expected template")
+	}
+	second := NewRootCmd(&App{})
+	second.SetArgs([]string{"init"})
+	if err := second.Execute(); err == nil {
+		t.Fatal("expected an error when the config already exists")
+	}
+	forced := NewRootCmd(&App{})
+	forced.SetArgs([]string{"init", "--force"})
+	if err := forced.Execute(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunSavesTraceOnFailure(t *testing.T) {
+	withTempCWD(t)
+	if err := os.WriteFile(config.DefaultFileName, []byte(config.Template), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DG_CLI_HELPER", "1")
+	t.Setenv("DG_CLI_HELPER_EXIT", "7")
+
+	app := &App{}
+	root := NewRootCmd(app)
+	argv := []string{os.Args[0], "-test.run=TestCLIHelperProcess"}
+	root.SetArgs(append([]string{"run", "--seed", "7", "--"}, argv...))
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if app.ExitCode != 7 {
+		t.Fatalf("exit code = %d, want 7", app.ExitCode)
+	}
+	tr, err := trace.Load(trace.DefaultOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Seed != 7 || tr.ExitCode != 7 {
+		t.Fatalf("trace seed/exit = %d/%d", tr.Seed, tr.ExitCode)
+	}
+	if !reflect.DeepEqual(tr.Command, argv) {
+		t.Fatalf("trace command = %v, want %v", tr.Command, argv)
+	}
+}
+
+func TestRunSucceedsWithoutTrace(t *testing.T) {
+	withTempCWD(t)
+	if err := os.WriteFile(config.DefaultFileName, []byte(config.Template), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DG_CLI_HELPER", "1")
+	t.Setenv("DG_CLI_HELPER_EXIT", "0")
+	app := &App{}
+	root := NewRootCmd(app)
+	root.SetArgs([]string{"run", "--seed", "1", "--", os.Args[0], "-test.run=TestCLIHelperProcess"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if app.ExitCode != 0 {
+		t.Fatalf("exit code = %d, want 0", app.ExitCode)
+	}
+	if _, err := os.Stat(trace.DefaultOut); !os.IsNotExist(err) {
+		t.Fatal("no trace should be written on success")
+	}
+}
