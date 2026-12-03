@@ -1,56 +1,60 @@
 # DarkGuardian (`dg`)
 
-Moteur CLI de chaos engineering **local, déterministe et rejouable**. `dg` enveloppe n'importe quelle commande dans un proxy HTTP/HTTPS qui injecte des pannes réseau, enregistre chaque décision dans une trace JSON, permet de rejouer exactement cette trace et de réduire une trace d'échec au minimal déclenchant le crash.
+English | [Français](README.fr.md)
 
-Pas de Docker, pas de Kubernetes, pas de daemon : un seul binaire.
+[![CI](https://github.com/7Lavero/darkguardian/actions/workflows/ci.yml/badge.svg)](https://github.com/7Lavero/darkguardian/actions/workflows/ci.yml)
+
+A **local, deterministic, replayable** chaos engineering CLI. `dg` wraps any command in an HTTP/HTTPS proxy that injects network faults, records every decision in a JSON trace, replays that trace exactly, and shrinks a failing trace to the minimal fault set that still triggers the crash.
+
+No Docker, no Kubernetes, no daemon: one binary.
 
 ## Installation
 
 ```bash
 go install github.com/7Lavero/darkguardian/cmd/dg@latest
-# ou, depuis le dépôt :
+# or, from the repository:
 go build -o dg ./cmd/dg
 ```
 
 ## Quickstart
 
 ```bash
-dg init                                   # génère darkguardian.yaml
-dg run --seed 42 -- curl http://localhost:8080/api/users
+dg init                                   # generates darkguardian.yaml
+dg run --include-local --seed 42 -- curl --fail -sS http://127.0.0.1:8080/api/users
 # [DG] seed=42
-# [DG] #01 GET localhost/api/users -> INJECT latency=840ms + status=503
+# [DG] #0001 GET 127.0.0.1/api/users#1 GET127.0.0.1/api/users -> INJECT status=503
 ```
 
-Si `--seed` est omis (et `defaults.seed` absent de la config), une seed aléatoire est générée et affichée.
+If `--seed` is omitted (and `defaults.seed` is absent from the config), a random seed is generated and printed.
 
-En cas de code de sortie non nul, la trace est sauvegardée dans `.dg-trace.json` et la commande de rejeu est affichée :
+On a non-zero exit code, the trace is saved to `.dg-trace.json` and the replay command is printed:
 
 ```bash
-dg replay .dg-trace.json                  # rejeu strict, hasard désactivé
+dg replay .dg-trace.json                  # strict replay, randomness disabled
 dg replay --shrink .dg-trace.json         # ddmin -> .dg-trace.min.json
 ```
 
-## Commandes
+## Commands
 
-| Commande | Description |
+| Command | Description |
 | --- | --- |
-| `dg init [--force]` | Crée un `darkguardian.yaml` commenté avec des règles par défaut. |
-| `dg run [--seed N] [--config path] [--out trace.json] [--include-local] -- <cmd> [args...]` | Lance la commande derrière le proxy. |
-| `dg replay [--shrink] [--include-local] <trace.json>` | Rejoue les fautes enregistrées ; `--shrink` isole le sous-ensemble minimal. |
-| `dg fuzz [--runs 20] [--concurrency 1] [--keep-going] [--include-local] -- <cmd> [args...]` | Teste plusieurs seeds et sauvegarde les traces d'échec. |
+| `dg init [--force]` | Creates a commented `darkguardian.yaml` with default rules. |
+| `dg run [--seed N] [--config path] [--out trace.json] [--include-local] -- <cmd> [args...]` | Runs the command behind the proxy. |
+| `dg replay [--shrink] [--include-local] <trace.json>` | Replays recorded faults; `--shrink` isolates the minimal subset. |
+| `dg fuzz [--runs 20] [--concurrency 1] [--keep-going] [--include-local] -- <cmd> [args...]` | Tries multiple seeds and saves traces for failures. |
 
-Les options de `run`/`fuzz` doivent précéder le `--` ; tout ce qui suit est transmis tel quel à la commande enfant.
+Options for `run`/`fuzz` must come before `--`; everything after it is passed through to the child command unchanged.
 
 ## Configuration
 
 ```yaml
 version: 1
 defaults:
-  seed: 42          # optionnel ; --seed est prioritaire
+  seed: 42          # optional; --seed takes precedence
 rules:
   - name: "api-instability"
-    match_host: "*"     # "*", wildcard (*, ?) ou "re:<regex>"
-    match_path: "*"     # chemin uniquement, sans query string
+    match_host: "*"     # "*", wildcard (*, ?) or "re:<regex>"
+    match_path: "*"     # path only, no query string
     faults:
       - type: "latency"
         probability: 0.20
@@ -63,55 +67,63 @@ rules:
         probability: 0.05
       - type: "corrupt_body"
         probability: 0.05
-        corrupt_ratio: 0.02   # fraction d'octets retournés (défaut 0.02)
-        truncate: false       # true = couper le corps au lieu de le corrompre
+        corrupt_ratio: 0.02   # fraction of returned bytes (default 0.02)
+        truncate: false       # true = cut the body instead of corrupting it
 ```
 
-| Type | Paramètres | Effet |
+| Type | Parameters | Effect |
 | --- | --- | --- |
-| `latency` | `min_ms`, `max_ms` | Attend une durée aléatoire avant de transmettre. |
-| `http_error` | `status_codes` | Renvoie directement un statut d'erreur, sans appeler l'amont. |
-| `connection_reset` | — | Ferme brutalement la connexion. |
-| `corrupt_body` | `corrupt_ratio`, `truncate` | Corrompt ou tronque le corps de la réponse amont. |
+| `latency` | `min_ms`, `max_ms` | Waits a random duration before forwarding. |
+| `http_error` | `status_codes` | Returns an error status directly, without calling upstream. |
+| `connection_reset` | — | Closes the connection abruptly. |
+| `corrupt_body` | `corrupt_ratio`, `truncate` | Corrupts or truncates the upstream response body. |
 
-Les règles correspondantes sont toutes évaluées ; les latences s'additionnent, le premier `http_error` gagne et un `connection_reset` court-circuite la réponse. Une requête sans faute est journalisée `-> PASS`.
+All matching rules are evaluated; latencies add up, the first `http_error` wins, and a `connection_reset` short-circuits the response. A request without faults is logged as `-> PASS`.
 
-## Rejouabilité et réduction
+## Replay and shrinking
 
-La trace (version 2) contient la seed, la commande exacte et, pour chaque requête, son empreinte `METHOD host/path`, son numéro d'occurrence par empreinte et les fautes appliquées avec un identifiant stable. L'identifiant d'une faute est un hash FNV-1a 64 calculé sur des champs ordonnés ; il ne dépend ni du numéro séquentiel ni de l'ordre d'arrivée des requêtes concurrentes. Le rejeu n'utilise **aucun PRNG** : il réapplique strictement les fautes enregistrées, appariées par `(empreinte, occurrence)`. Une requête sans faute enregistrée ou une faute jamais déclenchée produit un avertissement.
+The trace (version 2) stores the seed, the exact command, and for each request its `METHOD host/path` fingerprint, its per-fingerprint occurrence number, and the applied faults with a stable ID. A fault ID is a FNV-1a 64 hash over ordered fields; it depends neither on the sequence number nor on the arrival order of concurrent requests. Replay uses **no PRNG**: it strictly reapplies the recorded faults, matched by `(fingerprint, occurrence)`. A request with no recorded fault, or a fault that was never triggered, produces a warning.
 
-`--shrink` applique l'algorithme ddmin : il retire progressivement des blocs de fautes tant que l'application échoue encore, puis écrit `<trace>.min.json`. Chaque essai relance un processus enfant propre ; les effets de bord de la commande (fichiers, base de données, appels externes) sont donc rejoués à chaque essai.
+`--shrink` applies the ddmin algorithm: it progressively removes blocks of faults while the application still fails, then writes `<trace>.min.json`. Each trial starts a fresh child process, so command side effects (files, databases, external calls) are replayed on every trial.
 
-## Trafic local
+## Local traffic
 
-Par défaut, `localhost`, `127.0.0.1` et `::1` sont ajoutés à `NO_PROXY` : les services locaux ne passent pas par le proxy. `--include-local` (disponible sur `run`, `replay` et `fuzz`) supprime ces entrées par défaut tout en préservant les valeurs `NO_PROXY`/`no_proxy` déjà présentes. Le choix est enregistré dans la trace (`include_local`) et `dg replay` le réutilise.
+By default, `localhost`, `127.0.0.1`, and `::1` are added to `NO_PROXY`: local services do not go through the proxy. `--include-local` (available on `run`, `replay`, and `fuzz`) removes those defaults while preserving any existing `NO_PROXY`/`no_proxy` values. The choice is recorded in the trace (`include_local`) and reused by `dg replay`.
 
 ```bash
 dg run --include-local --seed 42 -- curl http://127.0.0.1:8080/api/users
 ```
 
-Les tests réels de cette phase couvrent HTTP avec curl, Python `urllib` et Node.js `fetch`, puis HTTPS avec Python et Node via les bundles CA injectés. Node.js utilise `NODE_USE_ENV_PROXY=1`.
+Real-client tests cover HTTP with curl, Python `urllib`, and Node.js `fetch`, then HTTPS with Python and Node through the injected CA bundles. Node.js uses `NODE_USE_ENV_PROXY=1`.
 
 ## HTTPS
 
-Le proxy gère `CONNECT` en établissant un tunnel TLS avec une autorité de certification générée en mémoire pour chaque exécution. Le certificat CA est écrit dans un fichier temporaire et injecté dans l'environnement de l'enfant via `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` et `GIT_SSL_CAINFO`. Les bundles existants référencés par ces variables sont ajoutés au fichier temporaire.
+The proxy handles `CONNECT` by establishing a TLS tunnel with a certificate authority generated in memory for each run. The CA certificate is written to a temporary file and injected into the child environment through `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, and `GIT_SSL_CAINFO`. Existing bundles referenced by those variables are appended to the temporary file.
 
-| Client | HTTP via proxy | HTTPS via CA injectée |
+| Client | HTTP through proxy | HTTPS with injected CA |
 | --- | --- | --- |
-| curl Schannel (Windows) | testé | non couvert : utilise le magasin de certificats Windows |
-| Python `urllib` | testé | testé |
-| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | testé | testé |
-| curl OpenSSL | supporté par les variables d'environnement | non disponible sur cette machine |
-| Git OpenSSL | supporté via `GIT_SSL_CAINFO` | non testé ici |
+| curl Schannel (Windows) | tested | not covered: uses the Windows certificate store |
+| Python `urllib` | tested | tested |
+| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | tested | tested |
+| curl OpenSSL | supported through environment variables | requires an OpenSSL build; not covered by local tests |
+| Git OpenSSL | supported through `GIT_SSL_CAINFO` | not covered by local tests |
 
-Les clients qui utilisent le magasin de certificats système (Java, Schannel sur Windows, navigateurs) doivent être configurés séparément ou utilisés en HTTP.
+Clients that use the system certificate store (Java, Schannel on Windows, browsers) must be configured separately or used over HTTP.
 
-## Développement
+## Development
 
 ```bash
 go build ./...
 go test ./...
-go test -race ./...
+go test -race ./...   # requires cgo and a C compiler
 go vet ./...
 gofmt -l .
 ```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, follow [SECURITY.md](SECURITY.md).
+
+## License
+
+MIT; see [LICENSE](LICENSE).
