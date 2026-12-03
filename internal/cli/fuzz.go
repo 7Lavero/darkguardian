@@ -22,7 +22,7 @@ type fuzzFailure struct {
 func newFuzzCmd(app *App) *cobra.Command {
 	var runs, concurrency int
 	var configPath, out string
-	var keepGoing bool
+	var keepGoing, includeLocal bool
 	cmd := &cobra.Command{
 		Use:   "fuzz [--runs N] [--concurrency N] -- <commande> [args...]",
 		Short: "Run the command with many seeds and capture failing traces",
@@ -79,11 +79,12 @@ func newFuzzCmd(app *App) *cobra.Command {
 					}
 					fmt.Printf("[DG] fuzz %d/%d seed=%d\n", index+1, runs, seed)
 					res, err := executeOnce(ctx, execOptions{
-						command:    args,
-						decider:    decider,
-						seed:       seed,
-						configPath: configPath,
-						log:        nil,
+						command:      args,
+						decider:      decider,
+						seed:         seed,
+						configPath:   configPath,
+						includeLocal: includeLocal,
+						log:          nil,
 					})
 					if err != nil || res.Result.StartErr != nil {
 						mu.Lock()
@@ -146,6 +147,7 @@ func newFuzzCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&configPath, "config", config.DefaultFileName, "path to darkguardian.yaml")
 	cmd.Flags().StringVar(&out, "out", "", "trace output path (default .dg-trace.json)")
 	cmd.Flags().BoolVar(&keepGoing, "keep-going", false, "collect all failing seeds instead of stopping at the first one")
+	cmd.Flags().BoolVar(&includeLocal, "include-local", false, "route loopback hosts through the proxy instead of adding them to NO_PROXY")
 	cmd.Flags().SetInterspersed(false)
 	return cmd
 }

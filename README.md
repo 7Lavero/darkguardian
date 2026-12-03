@@ -35,9 +35,9 @@ dg replay --shrink .dg-trace.json         # ddmin -> .dg-trace.min.json
 | Commande | Description |
 | --- | --- |
 | `dg init [--force]` | Crée un `darkguardian.yaml` commenté avec des règles par défaut. |
-| `dg run [--seed N] [--config path] [--out trace.json] -- <cmd> [args...]` | Lance la commande derrière le proxy. |
-| `dg replay [--shrink] <trace.json>` | Rejoue les fautes enregistrées ; `--shrink` isole le sous-ensemble minimal. |
-| `dg fuzz [--runs 20] [--concurrency 1] [--keep-going] -- <cmd> [args...]` | Teste plusieurs seeds et sauvegarde les traces d'échec. |
+| `dg run [--seed N] [--config path] [--out trace.json] [--include-local] -- <cmd> [args...]` | Lance la commande derrière le proxy. |
+| `dg replay [--shrink] [--include-local] <trace.json>` | Rejoue les fautes enregistrées ; `--shrink` isole le sous-ensemble minimal. |
+| `dg fuzz [--runs 20] [--concurrency 1] [--keep-going] [--include-local] -- <cmd> [args...]` | Teste plusieurs seeds et sauvegarde les traces d'échec. |
 
 Les options de `run`/`fuzz` doivent précéder le `--` ; tout ce qui suit est transmis tel quel à la commande enfant.
 
@@ -82,11 +82,29 @@ La trace (version 2) contient la seed, la commande exacte et, pour chaque requê
 
 `--shrink` applique l'algorithme ddmin : il retire progressivement des blocs de fautes tant que l'application échoue encore, puis écrit `<trace>.min.json`. Chaque essai relance un processus enfant propre ; les effets de bord de la commande (fichiers, base de données, appels externes) sont donc rejoués à chaque essai.
 
+## Trafic local
+
+Par défaut, `localhost`, `127.0.0.1` et `::1` sont ajoutés à `NO_PROXY` : les services locaux ne passent pas par le proxy. `--include-local` (disponible sur `run`, `replay` et `fuzz`) supprime ces entrées par défaut tout en préservant les valeurs `NO_PROXY`/`no_proxy` déjà présentes. Le choix est enregistré dans la trace (`include_local`) et `dg replay` le réutilise.
+
+```bash
+dg run --include-local --seed 42 -- curl http://127.0.0.1:8080/api/users
+```
+
+Les tests réels de cette phase couvrent HTTP avec curl, Python `urllib` et Node.js `fetch`, puis HTTPS avec Python et Node via les bundles CA injectés. Node.js utilise `NODE_USE_ENV_PROXY=1`.
+
 ## HTTPS
 
 Le proxy gère `CONNECT` en établissant un tunnel TLS avec une autorité de certification générée en mémoire pour chaque exécution. Le certificat CA est écrit dans un fichier temporaire et injecté dans l'environnement de l'enfant via `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` et `GIT_SSL_CAINFO`. Les bundles existants référencés par ces variables sont ajoutés au fichier temporaire.
 
-Clients couverts : Go, Python `requests`, Node.js, curl OpenSSL, Git OpenSSL. Les clients qui utilisent le magasin de certificats système (Java, Schannel sur Windows, navigateurs) doivent être configurés séparément ou utilisés en HTTP. `NO_PROXY` est préservé et complété avec `localhost,127.0.0.1,::1`.
+| Client | HTTP via proxy | HTTPS via CA injectée |
+| --- | --- | --- |
+| curl Schannel (Windows) | testé | non couvert : utilise le magasin de certificats Windows |
+| Python `urllib` | testé | testé |
+| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | testé | testé |
+| curl OpenSSL | supporté par les variables d'environnement | non disponible sur cette machine |
+| Git OpenSSL | supporté via `GIT_SSL_CAINFO` | non testé ici |
+
+Les clients qui utilisent le magasin de certificats système (Java, Schannel sur Windows, navigateurs) doivent être configurés séparément ou utilisés en HTTP.
 
 ## Développement
 

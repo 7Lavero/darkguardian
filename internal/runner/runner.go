@@ -65,19 +65,46 @@ func fromError(err error) Result {
 	return Result{ExitCode: 1, Err: err}
 }
 
-func ProxyEnv(base []string, proxyURL, caPath string) []string {
-	overrides := map[string]string{
-		"http_proxy":          proxyURL,
-		"https_proxy":         proxyURL,
-		"all_proxy":           proxyURL,
-		"ssl_cert_file":       caPath,
-		"requests_ca_bundle":  caPath,
-		"curl_ca_bundle":      caPath,
-		"node_extra_ca_certs": caPath,
-		"git_ssl_cainfo":      caPath,
+type envOverride struct {
+	key   string
+	value string
+}
+
+func ProxyEnv(base []string, proxyURL, caPath string, includeLocal bool) []string {
+	overrides := []envOverride{
+		{key: "http_proxy", value: proxyURL},
+		{key: "https_proxy", value: proxyURL},
+		{key: "all_proxy", value: proxyURL},
+		{key: "ssl_cert_file", value: caPath},
+		{key: "requests_ca_bundle", value: caPath},
+		{key: "curl_ca_bundle", value: caPath},
+		{key: "node_extra_ca_certs", value: caPath},
+		{key: "node_use_env_proxy", value: "1"},
+		{key: "git_ssl_cainfo", value: caPath},
 	}
-	noProxy := ""
-	out := make([]string, 0, len(base)+len(overrides)+2)
+	overrideKeys := map[string]bool{}
+	for _, o := range overrides {
+		overrideKeys[o.key] = true
+	}
+
+	parts := []string{}
+	seen := map[string]bool{}
+	appendPart := func(value string) {
+		for _, part := range strings.Split(value, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			key := strings.ToLower(part)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			parts = append(parts, part)
+		}
+	}
+
+	out := make([]string, 0, len(base)+len(overrides)*2+2)
 	for _, kv := range base {
 		key, value, ok := strings.Cut(kv, "=")
 		if !ok {
@@ -86,26 +113,20 @@ func ProxyEnv(base []string, proxyURL, caPath string) []string {
 		}
 		lower := strings.ToLower(key)
 		if lower == "no_proxy" {
-			if noProxy == "" {
-				noProxy = value
-			} else {
-				noProxy += "," + value
-			}
+			appendPart(value)
 			continue
 		}
-		if _, overridden := overrides[lower]; overridden {
+		if overrideKeys[lower] {
 			continue
 		}
 		out = append(out, kv)
 	}
-	for key, value := range overrides {
-		out = append(out, upperKey(key)+"="+value, key+"="+value)
+	if !includeLocal {
+		appendPart("localhost,127.0.0.1,::1")
 	}
-	parts := []string{}
-	if noProxy != "" {
-		parts = append(parts, noProxy)
+	for _, o := range overrides {
+		out = append(out, upperKey(o.key)+"="+o.value, o.key+"="+o.value)
 	}
-	parts = append(parts, "localhost", "127.0.0.1", "::1")
 	joined := strings.Join(parts, ",")
 	out = append(out, "NO_PROXY="+joined, "no_proxy="+joined)
 	return out

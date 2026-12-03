@@ -20,6 +20,7 @@ func makeEvent(fp string, occurrence uint64, faults ...AppliedFault) Event {
 func TestSaveLoadRoundTrip(t *testing.T) {
 	t1 := New(42, []string{"curl", "http://example.com"}, "darkguardian.yaml", time.Now())
 	t1.ExitCode = 7
+	t1.IncludeLocal = true
 	t1.Events = []Event{makeEvent("GET example.com/v1", 1,
 		AppliedFault{Type: "latency", DelayMS: 840},
 		AppliedFault{Type: "http_error", Status: 503},

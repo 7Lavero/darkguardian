@@ -34,13 +34,14 @@ type Event struct {
 }
 
 type Trace struct {
-	Version    int       `json:"version"`
-	Seed       int64     `json:"seed"`
-	Command    []string  `json:"command"`
-	ConfigPath string    `json:"config_path,omitempty"`
-	StartedAt  time.Time `json:"started_at"`
-	ExitCode   int       `json:"exit_code"`
-	Events     []Event   `json:"events"`
+	Version      int       `json:"version"`
+	Seed         int64     `json:"seed"`
+	Command      []string  `json:"command"`
+	ConfigPath   string    `json:"config_path,omitempty"`
+	IncludeLocal bool      `json:"include_local,omitempty"`
+	StartedAt    time.Time `json:"started_at"`
+	ExitCode     int       `json:"exit_code"`
+	Events       []Event   `json:"events"`
 }
 
 func New(seed int64, command []string, configPath string, startedAt time.Time) *Trace {

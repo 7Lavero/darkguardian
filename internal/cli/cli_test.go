@@ -89,6 +89,29 @@ func TestRunSavesTraceOnFailure(t *testing.T) {
 	}
 }
 
+func TestRunRecordsIncludeLocal(t *testing.T) {
+	withTempCWD(t)
+	if err := os.WriteFile(config.DefaultFileName, []byte(config.Template), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DG_CLI_HELPER", "1")
+	t.Setenv("DG_CLI_HELPER_EXIT", "7")
+	app := &App{}
+	root := NewRootCmd(app)
+	argv := []string{os.Args[0], "-test.run=TestCLIHelperProcess"}
+	root.SetArgs(append([]string{"run", "--seed", "1", "--include-local", "--"}, argv...))
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := trace.Load(trace.DefaultOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tr.IncludeLocal {
+		t.Fatal("trace should record include_local")
+	}
+}
+
 func TestRunSucceedsWithoutTrace(t *testing.T) {
 	withTempCWD(t)
 	if err := os.WriteFile(config.DefaultFileName, []byte(config.Template), 0o644); err != nil {

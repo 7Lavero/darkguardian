@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -34,11 +35,14 @@ func NewRootCmd(app *App) *cobra.Command {
 }
 
 type execOptions struct {
-	command    []string
-	decider    chaos.Decider
-	seed       int64
-	configPath string
-	log        proxy.LogFunc
+	command      []string
+	decider      chaos.Decider
+	seed         int64
+	configPath   string
+	includeLocal bool
+	log          proxy.LogFunc
+	stdout       io.Writer
+	stderr       io.Writer
 }
 
 type execResult struct {
@@ -59,9 +63,17 @@ func executeOnce(ctx context.Context, opts execOptions) (execResult, error) {
 	}
 	defer cleanup()
 
-	env := runner.ProxyEnv(os.Environ(), srv.ProxyURL(), caPath)
+	env := runner.ProxyEnv(os.Environ(), srv.ProxyURL(), caPath, opts.includeLocal)
 	tr := trace.New(opts.seed, opts.command, opts.configPath, time.Now())
-	res := runner.Run(ctx, opts.command, env, os.Stdout, os.Stderr)
+	tr.IncludeLocal = opts.includeLocal
+	stdout, stderr := opts.stdout, opts.stderr
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	res := runner.Run(ctx, opts.command, env, stdout, stderr)
 	tr.ExitCode = res.ExitCode
 	tr.Events = srv.Events()
 	return execResult{Result: res, Trace: tr}, nil

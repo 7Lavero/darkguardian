@@ -12,6 +12,7 @@ import (
 func newRunCmd(app *App) *cobra.Command {
 	var seedFlag int64
 	var configPath, out string
+	var includeLocal bool
 	cmd := &cobra.Command{
 		Use:   "run -- <commande> [args...]",
 		Short: "Run a command behind the chaos proxy",
@@ -38,11 +39,12 @@ func newRunCmd(app *App) *cobra.Command {
 				return err
 			}
 			res, err := executeOnce(cmd.Context(), execOptions{
-				command:    args,
-				decider:    decider,
-				seed:       seed,
-				configPath: configPath,
-				log:        defaultLog,
+				command:      args,
+				decider:      decider,
+				seed:         seed,
+				configPath:   configPath,
+				includeLocal: includeLocal,
+				log:          defaultLog,
 			})
 			if err != nil {
 				return err
@@ -63,6 +65,7 @@ func newRunCmd(app *App) *cobra.Command {
 	cmd.Flags().Int64Var(&seedFlag, "seed", 0, "PRNG seed (random if omitted and not set in config)")
 	cmd.Flags().StringVar(&configPath, "config", config.DefaultFileName, "path to darkguardian.yaml")
 	cmd.Flags().StringVar(&out, "out", "", "trace output path (default .dg-trace.json on failure)")
+	cmd.Flags().BoolVar(&includeLocal, "include-local", false, "route loopback hosts through the proxy instead of adding them to NO_PROXY")
 	cmd.Flags().SetInterspersed(false)
 	return cmd
 }

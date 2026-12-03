@@ -28,7 +28,7 @@ func helperEnv(t *testing.T, code int) []string {
 	t.Setenv("DG_RUNNER_HELPER", "1")
 	t.Setenv("DG_RUNNER_OUT", "hello")
 	t.Setenv("DG_RUNNER_EXIT", strconv.Itoa(code))
-	return ProxyEnv(os.Environ(), "http://127.0.0.1:18321", "")
+	return ProxyEnv(os.Environ(), "http://127.0.0.1:18321", "", false)
 }
 
 func TestRunCapturesOutputAndExitCode(t *testing.T) {
@@ -56,7 +56,7 @@ func TestRunSuccess(t *testing.T) {
 }
 
 func TestProxyEnvInjection(t *testing.T) {
-	env := ProxyEnv([]string{"PATH=/bin", "NO_PROXY=example.com", "no_proxy=other.com", "HTTPS_PROXY=http://old", "KEEP=yes"}, "http://127.0.0.1:9999", "/tmp/ca.pem")
+	env := ProxyEnv([]string{"PATH=/bin", "NO_PROXY=example.com", "no_proxy=other.com", "HTTPS_PROXY=http://old", "KEEP=yes"}, "http://127.0.0.1:9999", "/tmp/ca.pem", false)
 	got := map[string]string{}
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
@@ -73,8 +73,28 @@ func TestProxyEnvInjection(t *testing.T) {
 	if got["SSL_CERT_FILE"] != "/tmp/ca.pem" || got["NODE_EXTRA_CA_CERTS"] != "/tmp/ca.pem" {
 		t.Errorf("CA variables missing: %+v", got)
 	}
+	if got["NODE_USE_ENV_PROXY"] != "1" {
+		t.Errorf("NODE_USE_ENV_PROXY = %q", got["NODE_USE_ENV_PROXY"])
+	}
 	if got["KEEP"] != "yes" || got["PATH"] != "/bin" {
 		t.Errorf("unrelated variables lost: %+v", got)
+	}
+}
+
+func TestProxyEnvIncludeLocal(t *testing.T) {
+	env := ProxyEnv([]string{"NO_PROXY=example.com,localhost", "no_proxy=other.com"}, "http://127.0.0.1:9999", "/tmp/ca.pem", true)
+	got := map[string]string{}
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		got[k] = v
+	}
+	if got["NO_PROXY"] != "example.com,localhost,other.com" || got["no_proxy"] != got["NO_PROXY"] {
+		t.Fatalf("NO_PROXY = %q / %q", got["NO_PROXY"], got["no_proxy"])
+	}
+	for _, unwanted := range []string{"127.0.0.1", "::1"} {
+		if strings.Contains(got["NO_PROXY"], unwanted) {
+			t.Errorf("NO_PROXY contains default %q: %q", unwanted, got["NO_PROXY"])
+		}
 	}
 }
 

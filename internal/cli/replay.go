@@ -11,7 +11,7 @@ import (
 )
 
 func newReplayCmd(app *App) *cobra.Command {
-	var shrink bool
+	var shrink, includeLocal bool
 	cmd := &cobra.Command{
 		Use:   "replay [--shrink] <trace.json>",
 		Short: "Replay a recorded trace deterministically, optionally shrinking it",
@@ -22,16 +22,18 @@ func newReplayCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			includeLocal = includeLocal || t.IncludeLocal
 			fmt.Printf("[DG] replay seed=%d command=%s\n", t.Seed, shellQuote(strings.Join(t.Command, " ")))
 
 			if !shrink {
 				decider := chaos.NewReplay(t, trace.AllFaults(t))
 				res, err := executeOnce(cmd.Context(), execOptions{
-					command:    t.Command,
-					decider:    decider,
-					seed:       t.Seed,
-					configPath: t.ConfigPath,
-					log:        defaultLog,
+					command:      t.Command,
+					decider:      decider,
+					seed:         t.Seed,
+					configPath:   t.ConfigPath,
+					includeLocal: includeLocal,
+					log:          defaultLog,
 				})
 				if err != nil {
 					return err
@@ -58,11 +60,12 @@ func newReplayCmd(app *App) *cobra.Command {
 				decider := chaos.NewReplay(t, keep)
 				fmt.Printf("[DG] shrink #%d: testing %d fault(s)\n", attempts, len(ids))
 				res, err := executeOnce(cmd.Context(), execOptions{
-					command:    t.Command,
-					decider:    decider,
-					seed:       t.Seed,
-					configPath: t.ConfigPath,
-					log:        nil,
+					command:      t.Command,
+					decider:      decider,
+					seed:         t.Seed,
+					configPath:   t.ConfigPath,
+					includeLocal: includeLocal,
+					log:          nil,
 				})
 				if err != nil || res.Result.StartErr != nil {
 					return false
@@ -89,11 +92,12 @@ func newReplayCmd(app *App) *cobra.Command {
 
 			decider := chaos.NewReplay(t, keep)
 			res, err := executeOnce(cmd.Context(), execOptions{
-				command:    t.Command,
-				decider:    decider,
-				seed:       t.Seed,
-				configPath: t.ConfigPath,
-				log:        defaultLog,
+				command:      t.Command,
+				decider:      decider,
+				seed:         t.Seed,
+				configPath:   t.ConfigPath,
+				includeLocal: includeLocal,
+				log:          defaultLog,
 			})
 			if err != nil {
 				return err
@@ -107,5 +111,6 @@ func newReplayCmd(app *App) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&shrink, "shrink", false, "reduce the trace to a minimal failing subset (ddmin)")
+	cmd.Flags().BoolVar(&includeLocal, "include-local", false, "route loopback hosts through the proxy instead of adding them to NO_PROXY")
 	return cmd
 }

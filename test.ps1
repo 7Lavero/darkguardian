@@ -28,12 +28,12 @@ rules:
 Set-Content -LiteralPath (Join-Path $work 'darkguardian.yaml') -Value $config -Encoding ASCII
 
 $server = Start-Process -FilePath 'python' -ArgumentList '-m','http.server','18080','--bind','0.0.0.0' -WorkingDirectory $work -PassThru -WindowStyle Hidden
-Start-Sleep -Seconds 1
+Start-Sleep -Seconds 3
 
 Push-Location $work
 try {
     Write-Host '=== 1. dg run ==='
-    & $exe run --seed 1 -- curl.exe --fail -sS http://127.0.0.2:18080/
+    & $exe run --include-local --seed 1 -- curl.exe --fail -sS http://127.0.0.1:18080/
     Write-Host "run exit: $LASTEXITCODE"
 
     Write-Host '=== 2. dg replay ==='
@@ -45,7 +45,7 @@ try {
     Write-Host "shrink exit: $LASTEXITCODE"
 
     Write-Host '=== 4. dg fuzz ==='
-    & $exe fuzz --runs 3 -- curl.exe --fail -sS http://127.0.0.2:18080/
+    & $exe fuzz --include-local --runs 3 -- curl.exe --fail -sS http://127.0.0.1:18080/
     Write-Host "fuzz exit: $LASTEXITCODE"
 } finally {
     Pop-Location

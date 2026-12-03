@@ -31,7 +31,8 @@ Verified behaviour of the current implementation:
   for the lifetime of the run, and are not persisted.
 - The proxy listens on `127.0.0.1` on an ephemeral port. By default loopback
   hosts are added to `NO_PROXY` for the child, so local services are not
-  intercepted by default.
+  intercepted. `--include-local` removes those defaults while preserving any
+  user-provided `NO_PROXY`/`no_proxy` entries.
 - Traces are written to local JSON files. They contain commands, URLs and
   injected fault parameters, but no certificate private keys.
 
