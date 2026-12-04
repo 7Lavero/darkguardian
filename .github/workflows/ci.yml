@@ -1,10 +1,8 @@
-name: CI
+﻿name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,12 +13,13 @@ concurrency:
 
 jobs:
   test:
-    name: Go ${{ matrix.go }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: ${{ matrix.os }} Go ${{ matrix.go }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
         go: ["1.22.x", "1.27.x"]
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +30,7 @@ jobs:
           cache: true
 
       - name: Check formatting
+        if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
 
       - name: Build
@@ -38,6 +38,21 @@ jobs:
 
       - name: Vet
         run: go vet ./...
+
+      - name: Test
+        run: go test -count=1 ./...
+
+  race:
+    name: ubuntu race Go 1.27.x
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache: true
 
       - name: Test with race detector
         run: go test -race -count=1 ./...

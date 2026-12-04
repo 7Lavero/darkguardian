@@ -17,9 +17,22 @@ Verified behaviour of the current implementation:
   for each run.
 - The **CA private key is never written to disk**. Only the public CA
   certificate is exported, to a temporary PEM file created with
-  `os.CreateTemp` (prefix `dg-ca-`).
-- That temporary file is **deleted when the run ends**. It is not created in
-  the system trust store and no OS command is invoked to install it.
+  `os.CreateTemp("", "dg-ca-*.pem")` (file name pattern `dg-ca-*.pem`).
+- The temporary CA certificate file is created in the operating system temp
+  directory (Go `os.CreateTemp` default), not in the repository or current
+  working directory. On Unix-like systems, `dg` requests mode `0600`; on
+  Windows, POSIX permission bits are not enforced the same way.
+- The file is removed by `dg` during normal cleanup with `defer` after the run
+  returns (including command failure paths covered by tests). `dg` also runs
+  under a signal-aware context in `cmd/dg/main.go` (`os.Interrupt`), so normal
+  Ctrl-C handling goes through the command/context path; platform-specific
+  hard-kill behavior can still bypass cleanup.
+- If the `dg` process is hard-killed, the public CA certificate file can remain
+  in the temp directory. It is not a secret (it contains only the public
+  certificate), but users may delete leftover `dg-ca-*.pem` files manually.
+  DarkGuardian does not add stale-file cleanup.
+- The CA is not created in or installed into any system trust store, and no OS
+  command is invoked to install it.
 - The CA is injected **only into the child process environment**, through
   `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
   `NODE_EXTRA_CA_CERTS` and `GIT_SSL_CAINFO`. The child also receives

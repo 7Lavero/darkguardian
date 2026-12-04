@@ -3,6 +3,7 @@ package proxy
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -226,5 +227,56 @@ func TestCALeafCaching(t *testing.T) {
 	}
 	if !strings.Contains(string(ca.PEM()), "BEGIN CERTIFICATE") {
 		t.Fatal("CA PEM is missing")
+	}
+}
+func TestFormatLogLine(t *testing.T) {
+	got := formatLogLine(1, "GET 127.0.0.1/api/users", 1, []trace.AppliedFault{{Type: "http_error", Status: 503}})
+	want := "[DG] #0001 GET 127.0.0.1/api/users (occ 1) -> INJECT status=503"
+	if got != want {
+		t.Fatalf("formatLogLine = %q, want %q", got, want)
+	}
+	if !strings.Contains(got, "(occ 1)") || strings.Count(got, "GET 127.0.0.1/api/users") != 1 {
+		t.Fatalf("log should contain one fingerprint and occ: %q", got)
+	}
+}
+func TestRecordLogUsesTraceOccurrence(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "ok")
+	}))
+	defer up.Close()
+	var logs []string
+	s, err := Start(newStaticDecider(), func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	u, err := url.Parse(s.ProxyURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u)}, Timeout: 10 * time.Second}
+	defer client.CloseIdleConnections()
+	for i := 0; i < 2; i++ {
+		resp, err := client.Get(up.URL + "/api/users")
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	events := s.Events()
+	if len(events) != 2 {
+		t.Fatalf("events=%d", len(events))
+	}
+	if events[0].Occurrence != 1 || events[1].Occurrence != 2 {
+		t.Fatalf("occurrences=%d,%d", events[0].Occurrence, events[1].Occurrence)
+	}
+	if len(logs) != 2 {
+		t.Fatalf("logs=%v", logs)
+	}
+	if !strings.Contains(logs[0], "(occ 1)") || !strings.Contains(logs[1], "(occ 2)") {
+		t.Fatalf("logs=%v", logs)
 	}
 }

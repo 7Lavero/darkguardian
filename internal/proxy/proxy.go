@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/7Lavero/darkguardian/internal/chaos"
-	"github.com/7Lavero/darkguardian/internal/config"
 	"github.com/7Lavero/darkguardian/internal/trace"
 )
 
@@ -180,9 +179,15 @@ func (s *Server) record(decision chaos.Decision, req chaos.Request) {
 		Faults:      append([]trace.AppliedFault(nil), decision.Faults...),
 	})
 	if s.log != nil {
-		s.log("[DG] #%04d %s#%d %s%s -> %s", decision.Seq, fp, occurrence, req.Method,
-			config.NormalizeHost(req.Host)+req.Path, describeFaults(decision.Faults))
+		s.log("%s", formatLogLine(decision.Seq, fp, occurrence, decision.Faults))
 	}
+}
+
+func formatLogLine(seq uint64, fingerprint string, occurrence uint64, faults []trace.AppliedFault) string {
+	if occurrence == 0 {
+		occurrence = 1
+	}
+	return fmt.Sprintf("[DG] #%04d %s (occ %d) -> %s", seq, fingerprint, occurrence, describeFaults(faults))
 }
 
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, target *url.URL, host string, corrupt *trace.AppliedFault) {

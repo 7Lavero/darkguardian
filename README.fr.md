@@ -22,7 +22,7 @@ go build -o dg ./cmd/dg
 dg init                                   # génère darkguardian.yaml
 dg run --include-local --seed 42 -- curl --fail -sS http://127.0.0.1:8080/api/users
 # [DG] seed=42
-# [DG] #0001 GET 127.0.0.1/api/users#1 GET127.0.0.1/api/users -> INJECT status=503
+# [DG] #0001 GET 127.0.0.1/api/users (occ 1) -> INJECT status=503
 ```
 
 Si `--seed` est omis (et `defaults.seed` absent de la config), une seed aléatoire est générée et affichée.
@@ -94,7 +94,16 @@ Par défaut, `localhost`, `127.0.0.1` et `::1` sont ajoutés à `NO_PROXY` : les
 dg run --include-local --seed 42 -- curl http://127.0.0.1:8080/api/users
 ```
 
-Les tests réels couvrent HTTP avec curl, Python `urllib` et Node.js `fetch`, puis HTTPS avec Python et Node via les bundles CA injectés. Node.js utilise `NODE_USE_ENV_PROXY=1`.
+Observé sur Windows avec `dg run --include-local` et un serveur HTTP Python local :
+
+| Client | Loopback via proxy avec `--include-local` | Notes |
+| --- | --- | --- |
+| curl | oui | Testé avec `curl.exe --fail -sS http://127.0.0.1:18084/` ; 503 injecté observé. |
+| Python `urllib` | oui | Testé avec `python -c ... urllib.request ... http://127.0.0.1:18084/` ; 503 injecté observé. |
+| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | oui | Testé avec `node -e ... fetch('http://127.0.0.1:18084/')` ; 503 injecté observé. |
+| Go `net/http` | non (observé) | Testé avec un petit client Go (`testdata/gohttpclient/main.go`). Avec `--include-local`, `http://127.0.0.1:18081/` et `http://127.0.0.2:18081/` ont renvoyé `200` (proxy contourné) ; `http://192.168.56.1:18081/` a renvoyé le `503` injecté. Le comportement loopback de Go a été observé, pas supposé. |
+| Go `net/http` HTTPS via proxy | non testé | Non couvert par cette matrice loopback locale. |
+| Clients Java / magasin de certificats système | non testé | Non couvert ; la configuration du magasin système est distincte des variables CA injectées. |
 
 ## HTTPS
 

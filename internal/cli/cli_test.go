@@ -132,3 +132,23 @@ func TestRunSucceedsWithoutTrace(t *testing.T) {
 		t.Fatal("no trace should be written on success")
 	}
 }
+func TestPrepareCARemovedOnCleanup(t *testing.T) {
+	path, cleanup, err := prepareCA([]byte("-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("CA file missing: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 && info.Mode().Perm() != 0o666 { // Windows may not enforce POSIX perms
+		t.Fatalf("CA file perm = %v", info.Mode().Perm())
+	}
+	cleanup()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("CA file should be removed, stat err=%v", err)
+	}
+}
