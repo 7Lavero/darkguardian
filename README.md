@@ -8,6 +8,12 @@ A **local, deterministic, replayable** chaos engineering CLI. `dg` wraps any com
 
 No Docker, no Kubernetes, no daemon: one binary.
 
+## How is this different?
+
+- **Toxiproxy** is a general-purpose proxy commonly used to simulate network conditions, often run as a separate service in test environments. **mitmproxy** is a general-purpose interactive HTTP(S) proxy for inspecting and modifying traffic.
+- DarkGuardian focuses on deterministic replay of exact fault decisions from a recorded trace and ddmin shrinking of a failing trace to a minimal fault set, with zero infrastructure (single binary, no daemon).
+- DarkGuardian does **not** inject raw TCP/UDP faults; it targets HTTP/HTTPS traffic proxied through it. HTTPS interception for clients that use the system trust store requires extra setup. It is not an interactive traffic inspection UI.
+
 ## Installation
 
 ```bash
@@ -32,6 +38,39 @@ On a non-zero exit code, the trace is saved to `.dg-trace.json` and the replay c
 ```bash
 dg replay .dg-trace.json                  # strict replay, randomness disabled
 dg replay --shrink .dg-trace.json         # ddmin -> .dg-trace.min.json
+```
+
+## Example session
+
+Real transcript captured on Windows by `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\demo.ps1` (noise shortened; no lines invented):
+
+```text
++ go build -o dg.exe ./cmd/dg
++ python -m http.server 18080 --bind 127.0.0.1
++ .\dg.exe run --include-local --seed 42 -- curl.exe --fail -sS http://127.0.0.1:18080/
+[DG] seed=42
+[DG] #0001 GET 127.0.0.1/ (occ 1) -> INJECT status=503
+curl: (22) The requested URL returned error: 503
+[DG] trace saved to .dg-trace.json
+[DG] replay with: dg replay .dg-trace.json
+run exit: 22
++ .\dg.exe replay .dg-trace.json
+[DG] replay seed=42 command="curl.exe --fail -sS http://127.0.0.1:18080/"
+[DG] #0001 GET 127.0.0.1/ (occ 1) -> INJECT status=503
+curl: (22) The requested URL returned error: 503
+replay exit: 22
++ .\dg.exe replay --shrink .dg-trace.json
+[DG] replay seed=42 command="curl.exe --fail -sS http://127.0.0.1:18080/"
+[DG] shrink #1: testing 1 fault(s)
+curl: (22) The requested URL returned error: 503
+[DG] shrink #2: testing 0 fault(s)
+ok
+[DG] reduced 1 -> 1 fault(s) in 2 replay(s)
+[DG] minimal trace saved to .dg-trace.min.json
+[DG] replay with: dg replay .dg-trace.min.json
+[DG] #0001 GET 127.0.0.1/ (occ 1) -> INJECT status=503
+curl: (22) The requested URL returned error: 503
+shrink exit: 22
 ```
 
 ## Commands
