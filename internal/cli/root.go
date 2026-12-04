@@ -24,13 +24,14 @@ type App struct {
 func NewRootCmd(app *App) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "dg",
-		Short:         "DarkGuardian — deterministic local chaos engineering",
+		Short:         "DarkGuardian - deterministic local chaos engineering",
 		Long:          "Wrap any command with a deterministic HTTP/HTTPS chaos proxy, replay failures and shrink them.",
-		Version:       "0.1.0",
+		Version:       Version(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newInitCmd(), newRunCmd(app), newReplayCmd(app), newFuzzCmd(app))
+	root.SetVersionTemplate(VersionString() + "\n")
+	root.AddCommand(newInitCmd(), newRunCmd(app), newReplayCmd(app), newFuzzCmd(app), newVersionCmd())
 	return root
 }
 

@@ -21,6 +21,9 @@ builds:
       - arm64
     ldflags:
       - -s -w
+      - -X github.com/7Lavero/darkguardian/internal/cli.version={{.Version}}
+      - -X github.com/7Lavero/darkguardian/internal/cli.commit={{.ShortCommit}}
+      - -X github.com/7Lavero/darkguardian/internal/cli.date={{.Date}}
 
 archives:
   - id: default
