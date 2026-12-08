@@ -245,7 +245,19 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if err := bufrw.Flush(); err != nil {
 		return
 	}
-	tlsConn := tls.Server(&bufferedConn{Conn: conn, reader: bufrw.Reader}, &tls.Config{
+
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	first, err := bufrw.Reader.Peek(1)
+	_ = conn.SetReadDeadline(time.Time{})
+	if err != nil {
+		return
+	}
+	buffered := &bufferedConn{Conn: conn, reader: bufrw.Reader}
+	if first[0] != 0x16 {
+		s.serveTunnel(buffered, "http")
+		return
+	}
+	tlsConn := tls.Server(buffered, &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		GetCertificate: func(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			name := hi.ServerName
@@ -258,10 +270,14 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if err := tlsConn.Handshake(); err != nil {
 		return
 	}
-	ln := newSingleConnListener(tlsConn)
+	s.serveTunnel(tlsConn, "https")
+}
+
+func (s *Server) serveTunnel(conn net.Conn, scheme string) {
+	ln := newSingleConnListener(conn)
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			s.handleRequest(w, r, "https")
+			s.handleRequest(w, r, scheme)
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ConnState: func(_ net.Conn, state http.ConnState) {
