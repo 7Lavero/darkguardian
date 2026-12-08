@@ -1,11 +1,10 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $work = Join-Path $env:TEMP ("dg-demo-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 $server = $null
-$go = "C:\Users\HP\AppData\Local\Temp\opencode\go-toolchain\go\bin\go.exe"
-if (-not (Test-Path $go)) { $go = "go" }
+$go = "go"
 
 try {
   Write-Host "+ go build -o dg.exe ./cmd/dg"
