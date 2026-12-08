@@ -22,6 +22,8 @@ go install github.com/7Lavero/darkguardian/cmd/dg@latest
 go build -o dg ./cmd/dg
 ```
 
+On recent macOS, build with a recent Go toolchain (Go 1.24 or newer); older toolchains may produce binaries rejected by dyld.
+
 ## Quickstart
 
 ```bash
