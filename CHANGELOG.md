@@ -18,5 +18,8 @@ and this project aims to follow Semantic Versioning.
 - Real-client coverage/tests for curl, Python urllib, Node fetch; Go net/http loopback behavior documented as observed.
 - CI workflow, GoReleaser config, and bilingual documentation.
 
+### Fixed
+- Plain HTTP requests tunneled through `CONNECT` by Node.js 22/24 are handled instead of failing the TLS handshake.
+
 [Unreleased]: https://github.com/7Lavero/darkguardian/compare/v0.1.0...HEAD
 [v0.1.0]: https://github.com/7Lavero/darkguardian/releases/tag/v0.1.0

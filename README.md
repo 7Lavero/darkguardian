@@ -146,13 +146,13 @@ Observed on Windows with `dg run --include-local` and a local Python HTTP server
 
 ## HTTPS
 
-The proxy handles `CONNECT` by establishing a TLS tunnel with a certificate authority generated in memory for each run. The CA certificate is written to a temporary file and injected into the child environment through `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, and `GIT_SSL_CAINFO`. Existing bundles referenced by those variables are appended to the temporary file.
+The proxy accepts normal HTTP and `CONNECT` tunnels. TLS inside a `CONNECT` tunnel is intercepted with a certificate authority generated in memory for each run. Plain HTTP inside a `CONNECT` tunnel is also supported, which is required by Node.js 22/24. The CA certificate is written to a temporary file and injected into the child environment through `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, and `GIT_SSL_CAINFO`. Existing bundles referenced by those variables are appended to the temporary file.
 
 | Client | HTTP through proxy | HTTPS with injected CA |
 | --- | --- | --- |
 | curl Schannel (Windows) | tested | not covered: uses the Windows certificate store |
 | Python `urllib` | tested | tested |
-| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | tested | tested |
+| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | tested (Node 22/24/26) | tested (Node 22/24/26) |
 | curl OpenSSL | supported through environment variables | requires an OpenSSL build; not covered by local tests |
 | Git OpenSSL | supported through `GIT_SSL_CAINFO` | not covered by local tests |
 

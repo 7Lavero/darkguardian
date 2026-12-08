@@ -146,13 +146,13 @@ Observé sur Windows avec `dg run --include-local` et un serveur HTTP Python loc
 
 ## HTTPS
 
-Le proxy gère `CONNECT` en établissant un tunnel TLS avec une autorité de certification générée en mémoire pour chaque exécution. Le certificat CA est écrit dans un fichier temporaire et injecté dans l'environnement de l'enfant via `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` et `GIT_SSL_CAINFO`. Les bundles existants référencés par ces variables sont ajoutés au fichier temporaire.
+Le proxy accepte le HTTP classique et les tunnels `CONNECT`. Le TLS dans un tunnel `CONNECT` est intercepté avec une autorité de certification générée en mémoire pour chaque exécution. Le HTTP en clair dans un tunnel `CONNECT` est aussi pris en charge, ce qui est nécessaire pour Node.js 22/24. Le certificat CA est écrit dans un fichier temporaire et injecté dans l'environnement de l'enfant via `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` et `GIT_SSL_CAINFO`. Les bundles existants référencés par ces variables sont ajoutés au fichier temporaire.
 
 | Client | HTTP via proxy | HTTPS via CA injectée |
 | --- | --- | --- |
 | curl Schannel (Windows) | testé | non couvert : utilise le magasin de certificats Windows |
 | Python `urllib` | testé | testé |
-| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | testé | testé |
+| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | testé (Node 22/24/26) | testé (Node 22/24/26) |
 | curl OpenSSL | supporté par les variables d'environnement | non disponible sur cette machine |
 | Git OpenSSL | supporté via `GIT_SSL_CAINFO` | non testé ici |
 
