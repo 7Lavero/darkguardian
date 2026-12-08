@@ -160,6 +160,10 @@ The proxy accepts normal HTTP and `CONNECT` tunnels. TLS inside a `CONNECT` tunn
 
 Clients that use the system certificate store (Java, Schannel on Windows, browsers) must be configured separately or used over HTTP.
 
+## Known limitations
+
+Ctrl-C cleanup verified manually on Windows (PowerShell); not covered by an automated test; panic cleanup not verified; a hard kill can leave the public certificate file.
+
 ## Development
 
 ```bash
