@@ -22,11 +22,11 @@ Verified behaviour of the current implementation:
   directory (Go `os.CreateTemp` default), not in the repository or current
   working directory. On Unix-like systems, `dg` requests mode `0600`; on
   Windows, POSIX permission bits are not enforced the same way.
-- The file is removed by `dg` during normal cleanup with `defer` after the run
-  returns (including command failure paths covered by tests). `dg` also runs
-  under a signal-aware context in `cmd/dg/main.go` (`os.Interrupt`), so normal
-  Ctrl-C handling goes through the command/context path; platform-specific
-  hard-kill behavior can still bypass cleanup.
+- Automated tests verify that the file is removed after normal command
+  completion and after the child process exits non-zero. `dg` also runs under
+  a signal-aware context in `cmd/dg/main.go` (`os.Interrupt`) and uses deferred
+  cleanup, but SIGINT/Ctrl-C cleanup on Windows and panic cleanup were **not
+  verified** by a test in this repository.
 - If the `dg` process is hard-killed, the public CA certificate file can remain
   in the temp directory. It is not a secret (it contains only the public
   certificate), but users may delete leftover `dg-ca-*.pem` files manually.
