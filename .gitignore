@@ -39,3 +39,6 @@ coverage.out
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Never ignore test fixtures, even when their names match generated output.
+!testdata/**
