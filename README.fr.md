@@ -150,6 +150,8 @@ Observé sur Windows avec `dg run --include-local` et un serveur HTTP Python loc
 
 Le proxy accepte le HTTP classique et les tunnels `CONNECT`. Le TLS dans un tunnel `CONNECT` est intercepté avec une autorité de certification générée en mémoire pour chaque exécution. Le HTTP en clair dans un tunnel `CONNECT` est aussi pris en charge, ce qui est nécessaire pour Node.js 22/24. Le certificat CA est écrit dans un fichier temporaire et injecté dans l'environnement de l'enfant via `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` et `GIT_SSL_CAINFO`. Les bundles existants référencés par ces variables sont ajoutés au fichier temporaire.
 
+`dg` définit automatiquement `NODE_USE_ENV_PROXY=1` et `NODE_EXTRA_CA_CERTS` pour le processus enfant ; les utilisateurs de Node.js n'ont rien à configurer. La prise en charge native du proxy nécessite Node.js 22.21+ (ou 24.5+ pour `http.request`/`https.request` et 24.0+ pour `fetch()`) ; voir la [documentation officielle Node.js](https://nodejs.org/learn/http/enterprise-network-configuration).
+
 | Client | HTTP via proxy | HTTPS via CA injectée |
 | --- | --- | --- |
 | curl Schannel (Windows) | testé | non couvert : utilise le magasin de certificats Windows |
