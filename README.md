@@ -3,10 +3,18 @@
 English | [Français](README.fr.md)
 
 [![CI](https://github.com/7Lavero/darkguardian/actions/workflows/ci.yml/badge.svg)](https://github.com/7Lavero/darkguardian/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/7Lavero/darkguardian?sort=semver)](https://github.com/7Lavero/darkguardian/releases/latest)
+[![Go Reference](https://pkg.go.dev/badge/github.com/7Lavero/darkguardian.svg)](https://pkg.go.dev/github.com/7Lavero/darkguardian)
+[![Go Report Card](https://goreportcard.com/badge/github.com/7Lavero/darkguardian)](https://goreportcard.com/report/github.com/7Lavero/darkguardian)
+[![License: MIT](https://img.shields.io/github/license/7Lavero/darkguardian)](LICENSE)
 
 A **local, deterministic, replayable** chaos engineering CLI. `dg` wraps any command in an HTTP/HTTPS proxy that injects network faults, records every decision in a JSON trace, replays that trace exactly, and shrinks a failing trace to the minimal fault set that still triggers the crash.
 
 No Docker, no Kubernetes, no daemon: one binary.
+
+## The problem
+
+Network failures are intermittent and hard to reproduce: a 503 here, a reset there, a truncated body under load. Existing proxies can simulate faults, but once a test fails, reproducing the exact same failure is still manual. `dg` records every fault decision in a trace, replays that trace exactly, and `--shrink` reduces it to the minimal fault set that still triggers the failure.
 
 ## How is this different?
 
@@ -16,6 +24,8 @@ No Docker, no Kubernetes, no daemon: one binary.
 
 ## Installation
 
+Download a prebuilt binary from the [latest release](https://github.com/7Lavero/darkguardian/releases/latest), or:
+
 ```bash
 go install github.com/7Lavero/darkguardian/cmd/dg@latest
 # or, from the repository:
@@ -24,23 +34,40 @@ go build -o dg ./cmd/dg
 
 On recent macOS, build with a recent Go toolchain (Go 1.24 or newer); older toolchains may produce binaries rejected by dyld.
 
-## Quickstart
+## Quickstart (30 seconds)
+
+Start a local target in another terminal:
 
 ```bash
-dg init                                   # generates darkguardian.yaml
-dg run --include-local --seed 42 -- curl --fail -sS http://127.0.0.1:8080/api/users
+python -m http.server 18080 --bind 127.0.0.1
+```
+
+Create `chaos.yaml`:
+
+```yaml
+version: 1
+rules:
+  - name: inject-503
+    faults:
+      - type: http_error
+        probability: 1.0
+        status_codes: [503]
+```
+
+Then run, replay, and shrink:
+
+```bash
+dg run --config chaos.yaml --include-local --seed 42 -- curl --fail -sS http://127.0.0.1:18080/
 # [DG] seed=42
-# [DG] #0001 GET 127.0.0.1/api/users (occ 1) -> INJECT status=503
+# [DG] #0001 GET 127.0.0.1/ (occ 1) -> INJECT status=503
+# [DG] trace saved to .dg-trace.json
+dg replay .dg-trace.json
+dg replay --shrink .dg-trace.json
 ```
 
-If `--seed` is omitted (and `defaults.seed` is absent from the config), a random seed is generated and printed.
+![DarkGuardian demo](docs/demo.gif)
 
-On a non-zero exit code, the trace is saved to `.dg-trace.json` and the replay command is printed:
-
-```bash
-dg replay .dg-trace.json                  # strict replay, randomness disabled
-dg replay --shrink .dg-trace.json         # ddmin -> .dg-trace.min.json
-```
+`dg init` generates a commented config with probabilistic defaults. If `--seed` is omitted (and `defaults.seed` is absent from the config), a random seed is generated and printed. On a non-zero exit code, the trace is saved to `.dg-trace.json` and the replay command is printed.
 
 ## Example session
 
