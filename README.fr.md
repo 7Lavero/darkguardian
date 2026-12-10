@@ -24,7 +24,20 @@ Les pannes réseau sont intermittentes et difficiles à reproduire : un 503 ici,
 
 ## Installation
 
-Téléchargez un binaire depuis la [dernière release](https://github.com/7Lavero/darkguardian/releases/latest), ou :
+Téléchargez un binaire depuis la [dernière release](https://github.com/7Lavero/darkguardian/releases/latest), ou utilisez un gestionnaire de paquets :
+
+```bash
+# macOS / Linux
+brew install 7Lavero/tap/darkguardian
+```
+
+```powershell
+# Windows
+scoop bucket add darkguardian https://github.com/7Lavero/scoop-bucket
+scoop install darkguardian
+```
+
+Ou compilez depuis les sources :
 
 ```bash
 go install github.com/7Lavero/darkguardian/cmd/dg@latest

@@ -24,7 +24,20 @@ Network failures are intermittent and hard to reproduce: a 503 here, a reset the
 
 ## Installation
 
-Download a prebuilt binary from the [latest release](https://github.com/7Lavero/darkguardian/releases/latest), or:
+Download a prebuilt binary from the [latest release](https://github.com/7Lavero/darkguardian/releases/latest), or use a package manager:
+
+```bash
+# macOS / Linux
+brew install 7Lavero/tap/darkguardian
+```
+
+```powershell
+# Windows
+scoop bucket add darkguardian https://github.com/7Lavero/scoop-bucket
+scoop install darkguardian
+```
+
+Or build from source:
 
 ```bash
 go install github.com/7Lavero/darkguardian/cmd/dg@latest
