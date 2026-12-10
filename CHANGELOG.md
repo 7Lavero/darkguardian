@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow Semantic Versioning.
 
+## [v0.1.1] - 2026-12-10
+
+### Added
+- Stale CA temp files left by hard-killed runs are removed on a later run after 24 hours.
+
+### Changed
+- Added automated cancellation cleanup coverage for Ctrl-C-style shutdowns.
+
 ## [v0.1.0] - 2026-12-04
 
 ### Added
@@ -21,5 +29,6 @@ and this project aims to follow Semantic Versioning.
 ### Fixed
 - Plain HTTP requests tunneled through `CONNECT` by Node.js 22/24 are handled instead of failing the TLS handshake.
 
-[Unreleased]: https://github.com/7Lavero/darkguardian/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/7Lavero/darkguardian/compare/v0.1.1...HEAD
+[v0.1.1]: https://github.com/7Lavero/darkguardian/releases/tag/v0.1.1
 [v0.1.0]: https://github.com/7Lavero/darkguardian/releases/tag/v0.1.0

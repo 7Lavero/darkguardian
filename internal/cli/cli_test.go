@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
+	"time"
 
+	"github.com/7Lavero/darkguardian/internal/chaos"
 	"github.com/7Lavero/darkguardian/internal/config"
 	"github.com/7Lavero/darkguardian/internal/trace"
 )
@@ -14,6 +17,9 @@ import (
 func TestCLIHelperProcess(t *testing.T) {
 	if os.Getenv("DG_CLI_HELPER") != "1" {
 		return
+	}
+	if ms, err := strconv.Atoi(os.Getenv("DG_CLI_HELPER_SLEEP_MS")); err == nil && ms > 0 {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
 	}
 	code, _ := strconv.Atoi(os.Getenv("DG_CLI_HELPER_EXIT"))
 	os.Exit(code)
@@ -161,6 +167,87 @@ func assertNoCAFiles(t *testing.T, dir string) {
 	if len(matches) != 0 {
 		t.Fatalf("CA temp files left behind: %v", matches)
 	}
+}
+
+func TestCleanupStaleCAFiles(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	oldPath := filepath.Join(dir, "dg-ca-old.pem")
+	newPath := filepath.Join(dir, "dg-ca-new.pem")
+	otherPath := filepath.Join(dir, "unrelated.pem")
+	for _, path := range []string{oldPath, newPath, otherPath} {
+		if err := os.WriteFile(path, []byte("test"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldTime := now.Add(-staleCAFileAge - time.Hour)
+	if err := os.Chtimes(oldPath, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	cleanupStaleCAFiles(dir, now)
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Fatalf("stale CA file should be removed, stat err=%v", err)
+	}
+	for _, path := range []string{newPath, otherPath} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("%s should be kept: %v", path, err)
+		}
+	}
+}
+
+type noopDecider struct{}
+
+func (noopDecider) Decide(chaos.Request) chaos.Decision {
+	return chaos.Decision{Faults: []trace.AppliedFault{}}
+}
+
+func TestExecuteOnceRemovesCAOnCancel(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("DG_CLI_HELPER", "1")
+	t.Setenv("DG_CLI_HELPER_EXIT", "0")
+	t.Setenv("DG_CLI_HELPER_SLEEP_MS", "30000")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := executeOnce(ctx, execOptions{
+			command: []string{os.Args[0], "-test.run=TestCLIHelperProcess"},
+			decider: noopDecider{},
+			seed:    1,
+		})
+		done <- err
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		matches, err := filepath.Glob(filepath.Join(tmp, "dg-ca-*.pem"))
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		if len(matches) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("CA temp file was not created")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("executeOnce did not return after cancellation")
+	}
+	assertNoCAFiles(t, tmp)
 }
 
 func TestRunRemovesCATempOnSuccessAndFailure(t *testing.T) {

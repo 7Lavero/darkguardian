@@ -203,7 +203,7 @@ Les clients qui utilisent le magasin de certificats système (Java, Schannel sur
 
 ## Limitations connues
 
-Nettoyage après Ctrl-C vérifié manuellement sous Windows (PowerShell) ; non couvert par un test automatisé ; le nettoyage après panic n'est pas vérifié ; un arrêt forcé peut laisser le fichier de certificat public.
+Le nettoyage après Ctrl-C est couvert par un test d'annulation automatisé. Un arrêt forcé peut encore laisser le fichier de certificat public ; les fichiers `dg-ca-*.pem` obsolètes sont supprimés lors d'un lancement ultérieur après 24 heures. Le nettoyage après panic n'est pas vérifié.
 
 ## Développement
 

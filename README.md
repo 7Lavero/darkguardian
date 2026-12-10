@@ -203,7 +203,7 @@ Clients that use the system certificate store (Java, Schannel on Windows, browse
 
 ## Known limitations
 
-Ctrl-C cleanup verified manually on Windows (PowerShell); not covered by an automated test; panic cleanup not verified; a hard kill can leave the public certificate file.
+Ctrl-C cleanup is covered by an automated cancellation test. A hard kill can still leave the public certificate file; stale `dg-ca-*.pem` files are removed on a later run after 24 hours. Panic cleanup is not verified.
 
 ## Development
 

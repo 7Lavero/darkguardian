@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -52,6 +53,7 @@ type execResult struct {
 }
 
 func executeOnce(ctx context.Context, opts execOptions) (execResult, error) {
+	cleanupStaleCAFiles(os.TempDir(), time.Now())
 	srv, err := proxy.Start(opts.decider, opts.log)
 	if err != nil {
 		return execResult{}, err
@@ -111,6 +113,23 @@ func prepareCA(caPEM []byte) (string, func(), error) {
 		return "", nil, fmt.Errorf("close CA file: %w", err)
 	}
 	return name, cleanup, nil
+}
+
+const staleCAFileAge = 24 * time.Hour
+
+func cleanupStaleCAFiles(dir string, now time.Time) {
+	matches, err := filepath.Glob(filepath.Join(dir, "dg-ca-*.pem"))
+	if err != nil {
+		return
+	}
+	cutoff := now.Add(-staleCAFileAge)
+	for _, path := range matches {
+		info, err := os.Stat(path)
+		if err != nil || info.IsDir() || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		_ = os.Remove(path)
+	}
 }
 
 func randomSeed() (int64, error) {
