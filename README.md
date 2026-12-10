@@ -215,6 +215,10 @@ go vet ./...
 gofmt -l .
 ```
 
+## Feedback
+
+Questions and ideas: [GitHub Discussions](https://github.com/7Lavero/darkguardian/discussions). Bugs and feature requests: [issues](https://github.com/7Lavero/darkguardian/issues).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, follow [SECURITY.md](SECURITY.md).
