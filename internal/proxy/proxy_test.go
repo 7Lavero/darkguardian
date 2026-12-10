@@ -1,9 +1,12 @@
 package proxy
 
 import (
+	"bufio"
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -158,6 +161,74 @@ func TestCorruptBodyInjection(t *testing.T) {
 	}
 }
 
+func TestConnectPlainHTTPTunnel(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("upstream should not be called")
+	}))
+	defer up.Close()
+	u, err := url.Parse(up.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Start(newStaticDecider(trace.AppliedFault{Type: "http_error", Status: 503}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	conn, err := net.DialTimeout("tcp", s.Addr(), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+
+	if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", u.Host, u.Host); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(conn)
+	status, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(status, "200") {
+		t.Fatalf("CONNECT status = %q", status)
+	}
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if line == "\r\n" {
+			break
+		}
+	}
+
+	if _, err := fmt.Fprintf(conn, "GET /tunneled HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", u.Host); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest("GET", up.URL+"/tunneled", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(br, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 503 {
+		t.Fatalf("status = %d, want 503", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "injected by darkguardian") {
+		t.Fatalf("body = %q", body)
+	}
+}
+
 func TestHTTPSMITMInjection(t *testing.T) {
 	s, err := Start(newStaticDecider(trace.AppliedFault{Type: "http_error", Status: 503}), nil)
 	if err != nil {
@@ -226,5 +297,56 @@ func TestCALeafCaching(t *testing.T) {
 	}
 	if !strings.Contains(string(ca.PEM()), "BEGIN CERTIFICATE") {
 		t.Fatal("CA PEM is missing")
+	}
+}
+func TestFormatLogLine(t *testing.T) {
+	got := formatLogLine(1, "GET 127.0.0.1/api/users", 1, []trace.AppliedFault{{Type: "http_error", Status: 503}})
+	want := "[DG] #0001 GET 127.0.0.1/api/users (occ 1) -> INJECT status=503"
+	if got != want {
+		t.Fatalf("formatLogLine = %q, want %q", got, want)
+	}
+	if !strings.Contains(got, "(occ 1)") || strings.Count(got, "GET 127.0.0.1/api/users") != 1 {
+		t.Fatalf("log should contain one fingerprint and occ: %q", got)
+	}
+}
+func TestRecordLogUsesTraceOccurrence(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "ok")
+	}))
+	defer up.Close()
+	var logs []string
+	s, err := Start(newStaticDecider(), func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	u, err := url.Parse(s.ProxyURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u)}, Timeout: 10 * time.Second}
+	defer client.CloseIdleConnections()
+	for i := 0; i < 2; i++ {
+		resp, err := client.Get(up.URL + "/api/users")
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	events := s.Events()
+	if len(events) != 2 {
+		t.Fatalf("events=%d", len(events))
+	}
+	if events[0].Occurrence != 1 || events[1].Occurrence != 2 {
+		t.Fatalf("occurrences=%d,%d", events[0].Occurrence, events[1].Occurrence)
+	}
+	if len(logs) != 2 {
+		t.Fatalf("logs=%v", logs)
+	}
+	if !strings.Contains(logs[0], "(occ 1)") || !strings.Contains(logs[1], "(occ 2)") {
+		t.Fatalf("logs=%v", logs)
 	}
 }

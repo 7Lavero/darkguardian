@@ -34,6 +34,38 @@ fetch(url).then(async (r) => {
 });
 `
 
+func requirePython3(t *testing.T) {
+	t.Helper()
+	path, err := exec.LookPath("python")
+	if err != nil {
+		t.Skip("python is not installed")
+	}
+	if err := exec.Command(path, "-c", "import sys; raise SystemExit(sys.version_info[0] != 3)").Run(); err != nil {
+		t.Skip("python is not Python 3")
+	}
+}
+
+func requireNodeEnvProxy(t *testing.T) {
+	t.Helper()
+	path, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	out, err := exec.Command(path, "--version").Output()
+	if err != nil {
+		t.Skipf("node --version failed: %v", err)
+	}
+	version := strings.TrimSpace(string(out))
+	var major, minor int
+	if _, err := fmt.Sscanf(version, "v%d.%d", &major, &minor); err != nil {
+		t.Skipf("could not parse node version %q", version)
+	}
+	if (major == 22 && minor >= 21) || major >= 24 {
+		return
+	}
+	t.Skipf("node %s does not honor NODE_USE_ENV_PROXY for fetch (requires 22.21+ or 24+)", version)
+}
+
 func runClient(t *testing.T, cfg *config.Config, argv []string, target string) (string, string) {
 	t.Helper()
 	path, err := exec.LookPath(argv[0])
@@ -90,6 +122,12 @@ func TestRealClientsUseProxyEnv(t *testing.T) {
 	}
 	for _, client := range clients {
 		t.Run(client.name, func(t *testing.T) {
+			switch client.name {
+			case "python-urllib":
+				requirePython3(t)
+			case "node-fetch":
+				requireNodeEnvProxy(t)
+			}
 			stdout, stderr := runClient(t, cfg, client.argv, upstream.URL+"/phase-c")
 			if !strings.Contains(stdout+stderr, "injected by darkguardian") {
 				t.Fatalf("client did not use the proxy: stdout=%q stderr=%q", stdout, stderr)
@@ -115,6 +153,12 @@ func TestRealClientsHTTPSUseCAEnv(t *testing.T) {
 	}
 	for _, client := range clients {
 		t.Run(client.name, func(t *testing.T) {
+			switch client.name {
+			case "python-urllib":
+				requirePython3(t)
+			case "node-fetch":
+				requireNodeEnvProxy(t)
+			}
 			stdout, stderr := runClient(t, cfg, client.argv, "https://example.invalid/phase-c")
 			if !strings.Contains(stdout+stderr, "injected by darkguardian") {
 				t.Fatalf("client did not use the proxy: stdout=%q stderr=%q", stdout, stderr)

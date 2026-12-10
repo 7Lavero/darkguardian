@@ -8,6 +8,12 @@ A **local, deterministic, replayable** chaos engineering CLI. `dg` wraps any com
 
 No Docker, no Kubernetes, no daemon: one binary.
 
+## How is this different?
+
+- **Toxiproxy** is a general-purpose proxy commonly used to simulate network conditions, often run as a separate service in test environments. **mitmproxy** is a general-purpose interactive HTTP(S) proxy for inspecting and modifying traffic.
+- DarkGuardian focuses on deterministic replay of exact fault decisions from a recorded trace and ddmin shrinking of a failing trace to a minimal fault set, with zero infrastructure (single binary, no daemon).
+- DarkGuardian does **not** inject raw TCP/UDP faults; it targets HTTP/HTTPS traffic proxied through it. HTTPS interception for clients that use the system trust store requires extra setup. It is not an interactive traffic inspection UI.
+
 ## Installation
 
 ```bash
@@ -16,13 +22,15 @@ go install github.com/7Lavero/darkguardian/cmd/dg@latest
 go build -o dg ./cmd/dg
 ```
 
+On recent macOS, build with a recent Go toolchain (Go 1.24 or newer); older toolchains may produce binaries rejected by dyld.
+
 ## Quickstart
 
 ```bash
 dg init                                   # generates darkguardian.yaml
 dg run --include-local --seed 42 -- curl --fail -sS http://127.0.0.1:8080/api/users
 # [DG] seed=42
-# [DG] #0001 GET 127.0.0.1/api/users#1 GET127.0.0.1/api/users -> INJECT status=503
+# [DG] #0001 GET 127.0.0.1/api/users (occ 1) -> INJECT status=503
 ```
 
 If `--seed` is omitted (and `defaults.seed` is absent from the config), a random seed is generated and printed.
@@ -32,6 +40,39 @@ On a non-zero exit code, the trace is saved to `.dg-trace.json` and the replay c
 ```bash
 dg replay .dg-trace.json                  # strict replay, randomness disabled
 dg replay --shrink .dg-trace.json         # ddmin -> .dg-trace.min.json
+```
+
+## Example session
+
+Real transcript captured on Windows by `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\demo.ps1` (noise shortened; no lines invented):
+
+```text
++ go build -o dg.exe ./cmd/dg
++ python -m http.server 18080 --bind 127.0.0.1
++ .\dg.exe run --include-local --seed 42 -- curl.exe --fail -sS http://127.0.0.1:18080/
+[DG] seed=42
+[DG] #0001 GET 127.0.0.1/ (occ 1) -> INJECT status=503
+curl: (22) The requested URL returned error: 503
+[DG] trace saved to .dg-trace.json
+[DG] replay with: dg replay .dg-trace.json
+run exit: 22
++ .\dg.exe replay .dg-trace.json
+[DG] replay seed=42 command="curl.exe --fail -sS http://127.0.0.1:18080/"
+[DG] #0001 GET 127.0.0.1/ (occ 1) -> INJECT status=503
+curl: (22) The requested URL returned error: 503
+replay exit: 22
++ .\dg.exe replay --shrink .dg-trace.json
+[DG] replay seed=42 command="curl.exe --fail -sS http://127.0.0.1:18080/"
+[DG] shrink #1: testing 1 fault(s)
+curl: (22) The requested URL returned error: 503
+[DG] shrink #2: testing 0 fault(s)
+ok
+[DG] reduced 1 -> 1 fault(s) in 2 replay(s)
+[DG] minimal trace saved to .dg-trace.min.json
+[DG] replay with: dg replay .dg-trace.min.json
+[DG] #0001 GET 127.0.0.1/ (occ 1) -> INJECT status=503
+curl: (22) The requested URL returned error: 503
+shrink exit: 22
 ```
 
 ## Commands
@@ -94,21 +135,36 @@ By default, `localhost`, `127.0.0.1`, and `::1` are added to `NO_PROXY`: local s
 dg run --include-local --seed 42 -- curl http://127.0.0.1:8080/api/users
 ```
 
-Real-client tests cover HTTP with curl, Python `urllib`, and Node.js `fetch`, then HTTPS with Python and Node through the injected CA bundles. Node.js uses `NODE_USE_ENV_PROXY=1`.
+Observed on Windows with `dg run --include-local` and a local Python HTTP server:
+
+| Client | Loopback via proxy with `--include-local` | Notes |
+| --- | --- | --- |
+| curl | yes | Tested with `curl.exe --fail -sS http://127.0.0.1:18084/`; injected 503 observed. |
+| Python `urllib` | yes | Tested with `python -c ... urllib.request ... http://127.0.0.1:18084/`; injected 503 observed. |
+| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | yes | Tested with `node -e ... fetch('http://127.0.0.1:18084/')`; injected 503 observed. |
+| Go `net/http` | no (observed) | Tested with a tiny Go client (`testdata/gohttpclient/main.go`). With `--include-local`, `http://127.0.0.1:18081/` and `http://127.0.0.2:18081/` returned `200` (proxy bypassed); `http://192.168.56.1:18081/` returned injected `503`. Go's loopback proxy behavior was observed, not assumed. |
+| Go `net/http` HTTPS through proxy | untested | Not covered by this local loopback matrix. |
+| Java/system trust store clients | untested | Not covered; system trust store configuration is separate from injected CA env vars. |
 
 ## HTTPS
 
-The proxy handles `CONNECT` by establishing a TLS tunnel with a certificate authority generated in memory for each run. The CA certificate is written to a temporary file and injected into the child environment through `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, and `GIT_SSL_CAINFO`. Existing bundles referenced by those variables are appended to the temporary file.
+The proxy accepts normal HTTP and `CONNECT` tunnels. TLS inside a `CONNECT` tunnel is intercepted with a certificate authority generated in memory for each run. Plain HTTP inside a `CONNECT` tunnel is also supported, which is required by Node.js 22/24. The CA certificate is written to a temporary file and injected into the child environment through `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, and `GIT_SSL_CAINFO`. Existing bundles referenced by those variables are appended to the temporary file.
+
+`dg` sets `NODE_USE_ENV_PROXY=1` and `NODE_EXTRA_CA_CERTS` automatically for the child process; Node.js users do not need to set anything. Built-in proxy support requires Node.js 22.21+ (or 24.5+ for `http.request`/`https.request` and 24.0+ for `fetch()`); see the [official Node.js documentation](https://nodejs.org/learn/http/enterprise-network-configuration).
 
 | Client | HTTP through proxy | HTTPS with injected CA |
 | --- | --- | --- |
 | curl Schannel (Windows) | tested | not covered: uses the Windows certificate store |
 | Python `urllib` | tested | tested |
-| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | tested | tested |
+| Node.js `fetch` (`NODE_USE_ENV_PROXY=1`) | tested (Node 22/24/26) | tested (Node 22/24/26) |
 | curl OpenSSL | supported through environment variables | requires an OpenSSL build; not covered by local tests |
 | Git OpenSSL | supported through `GIT_SSL_CAINFO` | not covered by local tests |
 
 Clients that use the system certificate store (Java, Schannel on Windows, browsers) must be configured separately or used over HTTP.
+
+## Known limitations
+
+Ctrl-C cleanup verified manually on Windows (PowerShell); not covered by an automated test; panic cleanup not verified; a hard kill can leave the public certificate file.
 
 ## Development
 

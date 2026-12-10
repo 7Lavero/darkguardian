@@ -17,9 +17,18 @@ Verified behaviour of the current implementation:
   for each run.
 - The **CA private key is never written to disk**. Only the public CA
   certificate is exported, to a temporary PEM file created with
-  `os.CreateTemp` (prefix `dg-ca-`).
-- That temporary file is **deleted when the run ends**. It is not created in
-  the system trust store and no OS command is invoked to install it.
+  `os.CreateTemp("", "dg-ca-*.pem")` (file name pattern `dg-ca-*.pem`).
+- The temporary CA certificate file is created in the operating system temp
+  directory (Go `os.CreateTemp` default), not in the repository or current
+  working directory. On Unix-like systems, `dg` requests mode `0600`; on
+  Windows, POSIX permission bits are not enforced the same way.
+- Automated tests verify that the file is removed after normal command
+  completion and after the child process exits non-zero.
+- Ctrl-C cleanup verified manually on Windows (PowerShell); not covered by an
+  automated test; panic cleanup not verified; a hard kill can leave the public
+  certificate file.
+- The CA is not created in or installed into any system trust store, and no OS
+  command is invoked to install it.
 - The CA is injected **only into the child process environment**, through
   `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
   `NODE_EXTRA_CA_CERTS` and `GIT_SSL_CAINFO`. The child also receives

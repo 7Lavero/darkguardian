@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/7Lavero/darkguardian/internal/chaos"
-	"github.com/7Lavero/darkguardian/internal/config"
 	"github.com/7Lavero/darkguardian/internal/trace"
 )
 
@@ -180,9 +179,15 @@ func (s *Server) record(decision chaos.Decision, req chaos.Request) {
 		Faults:      append([]trace.AppliedFault(nil), decision.Faults...),
 	})
 	if s.log != nil {
-		s.log("[DG] #%04d %s#%d %s%s -> %s", decision.Seq, fp, occurrence, req.Method,
-			config.NormalizeHost(req.Host)+req.Path, describeFaults(decision.Faults))
+		s.log("%s", formatLogLine(decision.Seq, fp, occurrence, decision.Faults))
 	}
+}
+
+func formatLogLine(seq uint64, fingerprint string, occurrence uint64, faults []trace.AppliedFault) string {
+	if occurrence == 0 {
+		occurrence = 1
+	}
+	return fmt.Sprintf("[DG] #%04d %s (occ %d) -> %s", seq, fingerprint, occurrence, describeFaults(faults))
 }
 
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, target *url.URL, host string, corrupt *trace.AppliedFault) {
@@ -240,7 +245,19 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if err := bufrw.Flush(); err != nil {
 		return
 	}
-	tlsConn := tls.Server(&bufferedConn{Conn: conn, reader: bufrw.Reader}, &tls.Config{
+
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	first, err := bufrw.Reader.Peek(1)
+	_ = conn.SetReadDeadline(time.Time{})
+	if err != nil {
+		return
+	}
+	buffered := &bufferedConn{Conn: conn, reader: bufrw.Reader}
+	if first[0] != 0x16 {
+		s.serveTunnel(buffered, "http")
+		return
+	}
+	tlsConn := tls.Server(buffered, &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		GetCertificate: func(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			name := hi.ServerName
@@ -253,10 +270,14 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if err := tlsConn.Handshake(); err != nil {
 		return
 	}
-	ln := newSingleConnListener(tlsConn)
+	s.serveTunnel(tlsConn, "https")
+}
+
+func (s *Server) serveTunnel(conn net.Conn, scheme string) {
+	ln := newSingleConnListener(conn)
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			s.handleRequest(w, r, "https")
+			s.handleRequest(w, r, scheme)
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ConnState: func(_ net.Conn, state http.ConnState) {

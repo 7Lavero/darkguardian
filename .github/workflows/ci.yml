@@ -2,9 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,13 +13,21 @@ concurrency:
 
 jobs:
   test:
-    name: Go ${{ matrix.go }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: ${{ matrix.os }} Go ${{ matrix.go }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
         go: ["1.22.x", "1.27.x"]
+        exclude:
+          # macos-latest is macOS 26, whose dyld rejects binaries without
+          # LC_UUID. Go 1.22's internal linker does not emit LC_UUID by
+          # default; Go 1.24 does (Go 1.24 release notes). Keep Go 1.22
+          # coverage on Ubuntu and Windows.
+          - os: macos-latest
+            go: "1.22.x"
     steps:
       - uses: actions/checkout@v4
 
@@ -31,6 +37,7 @@ jobs:
           cache: true
 
       - name: Check formatting
+        if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
 
       - name: Build
@@ -38,6 +45,21 @@ jobs:
 
       - name: Vet
         run: go vet ./...
+
+      - name: Test
+        run: go test -count=1 ./...
+
+  race:
+    name: ubuntu race Go 1.27.x
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache: true
 
       - name: Test with race detector
         run: go test -race -count=1 ./...

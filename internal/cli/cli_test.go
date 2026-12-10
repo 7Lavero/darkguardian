@@ -132,3 +132,65 @@ func TestRunSucceedsWithoutTrace(t *testing.T) {
 		t.Fatal("no trace should be written on success")
 	}
 }
+func TestPrepareCARemovedOnCleanup(t *testing.T) {
+	path, cleanup, err := prepareCA([]byte("-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("CA file missing: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 && info.Mode().Perm() != 0o666 { // Windows may not enforce POSIX perms
+		t.Fatalf("CA file perm = %v", info.Mode().Perm())
+	}
+	cleanup()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("CA file should be removed, stat err=%v", err)
+	}
+}
+func assertNoCAFiles(t *testing.T, dir string) {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, "dg-ca-*.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("CA temp files left behind: %v", matches)
+	}
+}
+
+func TestRunRemovesCATempOnSuccessAndFailure(t *testing.T) {
+	cases := []struct {
+		name string
+		code string
+	}{
+		{name: "success", code: "0"},
+		{name: "child-failure", code: "7"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withTempCWD(t)
+			if err := os.WriteFile(config.DefaultFileName, []byte(config.Template), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			tmp := t.TempDir()
+			t.Setenv("TMP", tmp)
+			t.Setenv("TEMP", tmp)
+			t.Setenv("TMPDIR", tmp)
+			t.Setenv("DG_CLI_HELPER", "1")
+			t.Setenv("DG_CLI_HELPER_EXIT", tc.code)
+
+			app := &App{}
+			root := NewRootCmd(app)
+			root.SetArgs([]string{"run", "--seed", "1", "--", os.Args[0], "-test.run=TestCLIHelperProcess"})
+			if err := root.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			assertNoCAFiles(t, tmp)
+		})
+	}
+}
