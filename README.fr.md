@@ -5,7 +5,6 @@
 [![CI](https://github.com/7Lavero/darkguardian/actions/workflows/ci.yml/badge.svg)](https://github.com/7Lavero/darkguardian/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/7Lavero/darkguardian?sort=semver)](https://github.com/7Lavero/darkguardian/releases/latest)
 [![Go Reference](https://pkg.go.dev/badge/github.com/7Lavero/darkguardian.svg)](https://pkg.go.dev/github.com/7Lavero/darkguardian)
-[![Go Report Card](https://goreportcard.com/badge/github.com/7Lavero/darkguardian)](https://goreportcard.com/report/github.com/7Lavero/darkguardian)
 [![License: MIT](https://img.shields.io/github/license/7Lavero/darkguardian)](LICENSE)
 
 Moteur CLI de chaos engineering **local, déterministe et rejouable**. `dg` enveloppe n'importe quelle commande dans un proxy HTTP/HTTPS qui injecte des pannes réseau, enregistre chaque décision dans une trace JSON, permet de rejouer exactement cette trace et de réduire une trace d'échec au minimal déclenchant le crash.

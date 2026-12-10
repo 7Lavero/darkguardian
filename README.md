@@ -5,7 +5,6 @@ English | [Français](README.fr.md)
 [![CI](https://github.com/7Lavero/darkguardian/actions/workflows/ci.yml/badge.svg)](https://github.com/7Lavero/darkguardian/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/7Lavero/darkguardian?sort=semver)](https://github.com/7Lavero/darkguardian/releases/latest)
 [![Go Reference](https://pkg.go.dev/badge/github.com/7Lavero/darkguardian.svg)](https://pkg.go.dev/github.com/7Lavero/darkguardian)
-[![Go Report Card](https://goreportcard.com/badge/github.com/7Lavero/darkguardian)](https://goreportcard.com/report/github.com/7Lavero/darkguardian)
 [![License: MIT](https://img.shields.io/github/license/7Lavero/darkguardian)](LICENSE)
 
 A **local, deterministic, replayable** chaos engineering CLI. `dg` wraps any command in an HTTP/HTTPS proxy that injects network faults, records every decision in a JSON trace, replays that trace exactly, and shrinks a failing trace to the minimal fault set that still triggers the crash.
