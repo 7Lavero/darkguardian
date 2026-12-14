@@ -2,7 +2,10 @@ package cli
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/7Lavero/darkguardian/internal/chaos"
 	"github.com/7Lavero/darkguardian/internal/config"
+	"github.com/7Lavero/darkguardian/internal/runner"
 	"github.com/7Lavero/darkguardian/internal/trace"
 )
 
@@ -169,29 +173,82 @@ func assertNoCAFiles(t *testing.T, dir string) {
 	}
 }
 
+func writeOldFile(t *testing.T, path string, now time.Time) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := now.Add(-staleCAFileAge - time.Hour)
+	if err := os.Chtimes(path, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func deadOwnerPID(t *testing.T) int {
+	t.Helper()
+	for attempt := 0; attempt < 5; attempt++ {
+		cmd := exec.Command(os.Args[0], "-test.run=TestCLIHelperProcess")
+		cmd.Env = append(os.Environ(), "DG_CLI_HELPER=1", "DG_CLI_HELPER_EXIT=0")
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if pid := cmd.Process.Pid; !processAlive(pid) {
+			return pid
+		}
+	}
+	t.Skip("could not obtain a dead owner pid (pid reuse)")
+	return 0
+}
+
 func TestCleanupStaleCAFiles(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
-	oldPath := filepath.Join(dir, "dg-ca-old.pem")
-	newPath := filepath.Join(dir, "dg-ca-new.pem")
-	otherPath := filepath.Join(dir, "unrelated.pem")
-	for _, path := range []string{oldPath, newPath, otherPath} {
+	deadPID := deadOwnerPID(t)
+
+	deadPath := filepath.Join(dir, fmt.Sprintf("dg-ca-%d-1.pem", deadPID))
+	livePath := filepath.Join(dir, fmt.Sprintf("dg-ca-%d-2.pem", os.Getpid()))
+	youngPath := filepath.Join(dir, fmt.Sprintf("dg-ca-%d-3.pem", deadPID))
+	legacyPath := filepath.Join(dir, "dg-ca-123456789.pem")
+	unrelatedPath := filepath.Join(dir, "unrelated.pem")
+	for _, path := range []string{deadPath, livePath, youngPath, legacyPath, unrelatedPath} {
 		if err := os.WriteFile(path, []byte("test"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	oldTime := now.Add(-staleCAFileAge - time.Hour)
-	if err := os.Chtimes(oldPath, oldTime, oldTime); err != nil {
+	if err := os.Chtimes(legacyPath, oldTime, oldTime); err != nil {
 		t.Fatal(err)
 	}
+	writeOldFile(t, deadPath, now)
+	writeOldFile(t, livePath, now)
+
 	cleanupStaleCAFiles(dir, now)
-	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
-		t.Fatalf("stale CA file should be removed, stat err=%v", err)
+
+	if _, err := os.Stat(deadPath); !os.IsNotExist(err) {
+		t.Fatalf("dead-owner CA file should be removed, stat err=%v", err)
 	}
-	for _, path := range []string{newPath, otherPath} {
+	for _, path := range []string{livePath, youngPath, legacyPath, unrelatedPath} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("%s should be kept: %v", path, err)
 		}
+	}
+}
+
+func TestCleanupStaleCAFilesDoesNotFollowSymlink(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	target := filepath.Join(dir, "target.pem")
+	writeOldFile(t, target, now)
+	link := filepath.Join(dir, fmt.Sprintf("dg-ca-%d-1.pem", deadOwnerPID(t)))
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	cleanupStaleCAFiles(dir, now)
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Fatalf("symlink should not be removed, lstat err=%v", err)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("symlink target should be untouched: %v", err)
 	}
 }
 
@@ -280,4 +337,49 @@ func TestRunRemovesCATempOnSuccessAndFailure(t *testing.T) {
 			assertNoCAFiles(t, tmp)
 		})
 	}
+}
+
+func TestCleanupStaleCAFilesKeepsLiveOwner(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	path := filepath.Join(dir, fmt.Sprintf("dg-ca-%d-1.pem", os.Getpid()))
+	writeOldFile(t, path, now)
+	cleanupStaleCAFiles(dir, now)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("CA file owned by live process %d should be kept: %v", os.Getpid(), err)
+	}
+}
+
+func TestExecuteOnceRemovesCAOnPanic(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+	t.Setenv("TMPDIR", tmp)
+
+	created := false
+	runChild = func(context.Context, []string, []string, io.Writer, io.Writer) runner.Result {
+		matches, err := filepath.Glob(filepath.Join(tmp, "dg-ca-*.pem"))
+		if err != nil {
+			panic(err)
+		}
+		created = len(matches) > 0
+		panic("forced panic in run path")
+	}
+	t.Cleanup(func() { runChild = runner.Run })
+
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected panic to propagate")
+		}
+		if !created {
+			t.Fatal("CA file was not created before the panic")
+		}
+		assertNoCAFiles(t, tmp)
+	}()
+
+	_, _ = executeOnce(context.Background(), execOptions{
+		command: []string{"does-not-run"},
+		decider: noopDecider{},
+		seed:    1,
+	})
 }

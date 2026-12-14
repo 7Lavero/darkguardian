@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +19,8 @@ import (
 	"github.com/7Lavero/darkguardian/internal/trace"
 	"github.com/spf13/cobra"
 )
+
+var runChild = runner.Run
 
 type App struct {
 	ExitCode int
@@ -76,14 +80,14 @@ func executeOnce(ctx context.Context, opts execOptions) (execResult, error) {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
-	res := runner.Run(ctx, opts.command, env, stdout, stderr)
+	res := runChild(ctx, opts.command, env, stdout, stderr)
 	tr.ExitCode = res.ExitCode
 	tr.Events = srv.Events()
 	return execResult{Result: res, Trace: tr}, nil
 }
 
 func prepareCA(caPEM []byte) (string, func(), error) {
-	f, err := os.CreateTemp("", "dg-ca-*.pem")
+	f, err := os.CreateTemp("", fmt.Sprintf("dg-ca-%d-*.pem", os.Getpid()))
 	if err != nil {
 		return "", nil, fmt.Errorf("create CA file: %w", err)
 	}
@@ -117,6 +121,8 @@ func prepareCA(caPEM []byte) (string, func(), error) {
 
 const staleCAFileAge = 24 * time.Hour
 
+var caOwnerPattern = regexp.MustCompile(`^dg-ca-([0-9]+)-[0-9]+\.pem$`)
+
 func cleanupStaleCAFiles(dir string, now time.Time) {
 	matches, err := filepath.Glob(filepath.Join(dir, "dg-ca-*.pem"))
 	if err != nil {
@@ -124,12 +130,28 @@ func cleanupStaleCAFiles(dir string, now time.Time) {
 	}
 	cutoff := now.Add(-staleCAFileAge)
 	for _, path := range matches {
-		info, err := os.Stat(path)
-		if err != nil || info.IsDir() || !info.ModTime().Before(cutoff) {
+		owner, ok := caFileOwner(filepath.Base(path))
+		if !ok || processAlive(owner) {
+			continue
+		}
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || !info.ModTime().Before(cutoff) {
 			continue
 		}
 		_ = os.Remove(path)
 	}
+}
+
+func caFileOwner(name string) (int, bool) {
+	m := caOwnerPattern.FindStringSubmatch(name)
+	if m == nil {
+		return 0, false
+	}
+	pid, err := strconv.Atoi(m[1])
+	if err != nil || pid <= 0 {
+		return 0, false
+	}
+	return pid, true
 }
 
 func randomSeed() (int64, error) {
