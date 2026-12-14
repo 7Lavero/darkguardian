@@ -203,7 +203,7 @@ Clients that use the system certificate store (Java, Schannel on Windows, browse
 
 ## Known limitations
 
-Ctrl-C cleanup is covered by an automated cancellation test. A forced panic in the run path is covered by an automated test that verifies deferred removal of the CA file. A hard kill can still leave the public certificate file; a later run removes a leftover only if its `dg-ca-<pid>-<digits>.pem` name records an owner PID that is no longer running and the file is older than 24 hours. Files without a parseable owner PID are left untouched.
+Ctrl-C cleanup is covered by an automated cancellation test. A forced panic on the goroutine that runs `executeOnce` (the normal run path; in the CLI this is the main goroutine) is covered by an automated test that verifies deferred removal of the CA file. A panic in a proxy goroutine is not covered by that test: the proxy handlers have no custom `recover`, `net/http` recovers request-handler panics itself, but an unrecovered panic in the background proxy `Serve` goroutine would terminate the process before the CA cleanup defer runs. A hard kill (or such an unrecovered panic) can still leave the public certificate file; a later run removes a leftover only if its `dg-ca-<pid>-<digits>.pem` name records an owner PID that is no longer running and the file is older than 24 hours. Files without a parseable owner PID are left untouched.
 
 ## Development
 

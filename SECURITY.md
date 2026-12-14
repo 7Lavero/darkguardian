@@ -25,8 +25,13 @@ Verified behaviour of the current implementation:
   Windows, POSIX permission bits are not enforced the same way.
 - Automated tests verify that the file is removed after normal command
   completion, after the child process exits non-zero, after context
-  cancellation (Ctrl-C-style), and after a forced panic in the run path
-  (`defer` cleanup during unwinding).
+  cancellation (Ctrl-C-style), and after a forced panic on the goroutine that
+  runs `executeOnce` (the normal run path; `defer` cleanup during unwinding).
+  In the CLI this is the main goroutine.
+- A panic in a proxy goroutine is not covered by those tests. The proxy
+  handlers have no custom `recover`; `net/http` recovers request-handler
+  panics itself, but an unrecovered panic in the background proxy `Serve`
+  goroutine terminates the process before the deferred CA-file removal runs.
 - Residue from a hard kill (for example SIGKILL or Task Manager) cannot be
   cleaned by the killed process. A later run removes a residue file only when
   all of these hold: its name matches `dg-ca-<pid>-<digits>.pem`, it is a
