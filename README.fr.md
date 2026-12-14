@@ -203,7 +203,7 @@ Les clients qui utilisent le magasin de certificats système (Java, Schannel sur
 
 ## Limitations connues
 
-Le nettoyage après Ctrl-C est couvert par un test d'annulation automatisé. Un arrêt forcé peut encore laisser le fichier de certificat public ; les fichiers `dg-ca-*.pem` obsolètes sont supprimés lors d'un lancement ultérieur après 24 heures. Le nettoyage après panic n'est pas vérifié.
+Le nettoyage après Ctrl-C est couvert par un test d'annulation automatisé. Un panic forcé dans le chemin d'exécution est couvert par un test automatisé qui vérifie la suppression différée du fichier CA. Un arrêt forcé peut encore laisser le fichier de certificat public ; un lancement ultérieur ne supprime un résidu que si son nom `dg-ca-<pid>-<digits>.pem` enregistre un PID propriétaire qui n'est plus actif et que le fichier date de plus de 24 heures. Les fichiers dont le PID propriétaire n'est pas analysable sont laissés intacts.
 
 ## Développement
 

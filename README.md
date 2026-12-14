@@ -203,7 +203,7 @@ Clients that use the system certificate store (Java, Schannel on Windows, browse
 
 ## Known limitations
 
-Ctrl-C cleanup is covered by an automated cancellation test. A hard kill can still leave the public certificate file; stale `dg-ca-*.pem` files are removed on a later run after 24 hours. Panic cleanup is not verified.
+Ctrl-C cleanup is covered by an automated cancellation test. A forced panic in the run path is covered by an automated test that verifies deferred removal of the CA file. A hard kill can still leave the public certificate file; a later run removes a leftover only if its `dg-ca-<pid>-<digits>.pem` name records an owner PID that is no longer running and the file is older than 24 hours. Files without a parseable owner PID are left untouched.
 
 ## Development
 

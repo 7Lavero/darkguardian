@@ -17,16 +17,29 @@ Verified behaviour of the current implementation:
   for each run.
 - The **CA private key is never written to disk**. Only the public CA
   certificate is exported, to a temporary PEM file created with
-  `os.CreateTemp("", "dg-ca-*.pem")` (file name pattern `dg-ca-*.pem`).
+  `os.CreateTemp("", "dg-ca-<pid>-*.pem")`. The owner PID of the creating `dg`
+  process is embedded in the file name.
 - The temporary CA certificate file is created in the operating system temp
   directory (Go `os.CreateTemp` default), not in the repository or current
   working directory. On Unix-like systems, `dg` requests mode `0600`; on
   Windows, POSIX permission bits are not enforced the same way.
 - Automated tests verify that the file is removed after normal command
-  completion and after the child process exits non-zero.
-- Ctrl-C cleanup verified manually on Windows (PowerShell); not covered by an
-  automated test; panic cleanup not verified; a hard kill can leave the public
-  certificate file.
+  completion, after the child process exits non-zero, after context
+  cancellation (Ctrl-C-style), and after a forced panic in the run path
+  (`defer` cleanup during unwinding).
+- Residue from a hard kill (for example SIGKILL or Task Manager) cannot be
+  cleaned by the killed process. A later run removes a residue file only when
+  all of these hold: its name matches `dg-ca-<pid>-<digits>.pem`, it is a
+  regular file (symlinks are inspected with `os.Lstat` and skipped, never
+  followed), its modification time is older than 24 hours, and the recorded
+  owner PID is no longer running. Files without a parseable owner PID,
+  including legacy `dg-ca-<random>.pem` names, are never deleted, so a live
+  process started by an older `dg` binary cannot lose its CA file.
+- Owner liveness is checked with `OpenProcess` + `GetExitCodeProcess` on
+  Windows (a terminated process that still has an open handle is reported
+  dead) and with `kill(pid, 0)` on Unix-like systems (`EPERM` counts as
+  alive). Tests were executed on Windows. Linux and macOS builds were
+  cross-compiled but not executed in this environment.
 - The CA is not created in or installed into any system trust store, and no OS
   command is invoked to install it.
 - The CA is injected **only into the child process environment**, through
