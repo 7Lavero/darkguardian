@@ -29,6 +29,9 @@ coverage.out
 # Local temporary files
 *.tmp
 
+# Local PR body drafts
+PR_BODY.md
+
 # Local env files
 .env
 .env.*
