@@ -7,6 +7,9 @@ import "syscall"
 const (
 	processQueryLimitedInformation = 0x1000
 	stillActive                    = 259
+	// ERROR_INVALID_PARAMETER (WinError.h) is what OpenProcess returns for a
+	// PID that does not exist. The syscall package does not export it.
+	errorInvalidParameter syscall.Errno = 87
 )
 
 func processAlive(pid int) bool {
@@ -15,10 +18,7 @@ func processAlive(pid int) bool {
 	}
 	h, err := syscall.OpenProcess(processQueryLimitedInformation, false, uint32(pid))
 	if err != nil {
-		if errno, ok := err.(syscall.Errno); ok && errno == syscall.ERROR_ACCESS_DENIED {
-			return true
-		}
-		return false
+		return processAliveOnOpenError(err)
 	}
 	defer syscall.CloseHandle(h)
 	var code uint32
@@ -26,4 +26,14 @@ func processAlive(pid int) bool {
 		return true
 	}
 	return code == stillActive
+}
+
+// processAliveOnOpenError is fail-safe: only a clear "no such process"
+// (ERROR_INVALID_PARAMETER) is treated as dead. Every other error means the
+// process could not be inspected, so stale cleanup must keep its CA file.
+func processAliveOnOpenError(err error) bool {
+	if errno, ok := err.(syscall.Errno); ok && errno == errorInvalidParameter {
+		return false
+	}
+	return true
 }
