@@ -244,8 +244,12 @@ func TestCleanupStaleCAFilesDoesNotFollowSymlink(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	cleanupStaleCAFiles(dir, now)
-	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+	info, err := os.Lstat(link)
+	if err != nil {
 		t.Fatalf("symlink should not be removed, lstat err=%v", err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlink should still be a symlink, mode=%v", info.Mode())
 	}
 	if _, err := os.Stat(target); err != nil {
 		t.Fatalf("symlink target should be untouched: %v", err)
