@@ -203,7 +203,7 @@ Les clients qui utilisent le magasin de certificats système (Java, Schannel sur
 
 ## Limitations connues
 
-Le nettoyage après Ctrl-C est couvert par un test d'annulation automatisé. Un arrêt forcé peut encore laisser le fichier de certificat public ; les fichiers `dg-ca-*.pem` obsolètes sont supprimés lors d'un lancement ultérieur après 24 heures. Le nettoyage après panic n'est pas vérifié.
+Le nettoyage après Ctrl-C est couvert par un test d'annulation automatisé. Un panic forcé sur la goroutine qui exécute `executeOnce` (le chemin d'exécution normal ; dans le CLI, c'est la goroutine principale) est couvert par un test automatisé qui vérifie la suppression différée du fichier CA. Un panic dans une goroutine du proxy n'est pas couvert par ce test : les gestionnaires du proxy n'ont pas de `recover` dédié, `net/http` rattrape lui-même les panics des gestionnaires de requêtes, mais un panic non rattrapé dans la goroutine `Serve` du proxy en arrière-plan terminerait le processus avant l'exécution du nettoyage différé. Un arrêt forcé (ou un tel panic non rattrapé) peut encore laisser le fichier de certificat public ; un lancement ultérieur ne supprime un résidu que si son nom `dg-ca-<pid>-<digits>.pem` enregistre un PID propriétaire qui n'est plus actif et que le fichier date de plus de 24 heures. Les fichiers dont le PID propriétaire n'est pas analysable sont laissés intacts.
 
 ## Développement
 
