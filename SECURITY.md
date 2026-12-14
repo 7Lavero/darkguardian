@@ -45,6 +45,8 @@ Verified behaviour of the current implementation:
   dead) and with `kill(pid, 0)` on Unix-like systems (`EPERM` counts as
   alive). Tests were executed on Windows. Linux and macOS builds were
   cross-compiled but not executed in this environment.
+- Stale-file cleanup relies on PIDs, so processes in separate PID namespaces
+  sharing one temp directory are not distinguished.
 - The CA is not created in or installed into any system trust store, and no OS
   command is invoked to install it.
 - The CA is injected **only into the child process environment**, through
