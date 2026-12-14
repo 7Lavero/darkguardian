@@ -239,6 +239,10 @@ func TestCleanupStaleCAFilesDoesNotFollowSymlink(t *testing.T) {
 	now := time.Now()
 	target := filepath.Join(dir, "target.pem")
 	writeOldFile(t, target, now)
+	targetInfo, err := os.Lstat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
 	link := filepath.Join(dir, fmt.Sprintf("dg-ca-%d-1.pem", deadOwnerPID(t)))
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
@@ -251,8 +255,19 @@ func TestCleanupStaleCAFilesDoesNotFollowSymlink(t *testing.T) {
 	if info.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("symlink should still be a symlink, mode=%v", info.Mode())
 	}
-	if _, err := os.Stat(target); err != nil {
+	after, err := os.Lstat(target)
+	if err != nil {
 		t.Fatalf("symlink target should be untouched: %v", err)
+	}
+	if !after.ModTime().Equal(targetInfo.ModTime()) {
+		t.Fatalf("symlink target mtime changed: got %v, want %v", after.ModTime(), targetInfo.ModTime())
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("symlink target should be readable: %v", err)
+	}
+	if string(data) != "test" {
+		t.Fatalf("symlink target content = %q, want %q", data, "test")
 	}
 }
 
