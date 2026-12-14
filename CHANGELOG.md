@@ -8,17 +8,25 @@ and this project aims to follow Semantic Versioning.
 ## [v0.1.2] - 2026-12-14
 
 ### Fixed
-- Stale CA temp-file cleanup no longer deletes the live CA file of a running
-  `dg` (for example a fuzz session older than 24 hours) or of a concurrent
-  `dg`. The owner PID is now embedded in the temp file name and cleanup only
-  removes files whose recorded owner process is no longer running.
-- Cleanup only considers regular files whose name matches
-  `dg-ca-<pid>-<digits>.pem`; symlinks are not followed and unparseable or
-  legacy names are left untouched.
+- Stale CA temp-file cleanup is now ownership-based: the owner PID is embedded
+  in the temp file name, and a leftover `dg-ca-<pid>-<digits>.pem` is removed
+  only when the recorded owner process is no longer running and the file is
+  older than 24 hours. Symlinks are skipped (not followed), and files with
+  unparseable or legacy names are left untouched. This prevents deleting the
+  live CA file of a running `dg` (for example a fuzz session older than 24
+  hours) or of a concurrent `dg`.
+- Windows process-liveness checks are fail-safe: only
+  `ERROR_INVALID_PARAMETER` ("no such process") counts as dead; any other
+  `OpenProcess` error counts as alive, so stale cleanup keeps the file.
 
 ### Added
-- Automated test that forces a panic in the run path and verifies the CA file
-  is still removed by deferred cleanup.
+- Automated test that forces a panic on the main run path (the goroutine that
+  runs `executeOnce`) and verifies deferred cleanup still removes the CA file.
+
+### Known limitations
+- A panic in the proxy background `Serve` goroutine is not recovered; it
+  terminates the process before deferred cleanup runs, so the CA file remains
+  until the next run's stale cleanup.
 
 ## [v0.1.1] - 2026-12-10
 
